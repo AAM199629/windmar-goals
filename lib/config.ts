@@ -3,6 +3,62 @@ export const TESLA_TARGET = 250
 export const CRUISE_TARGET = 70
 export const CRUISE_PERSONAL_TARGET = 50
 
+// ── Meta del Crucero prorrateada para quien entró en 2026 ──────────────────────
+// La meta de 70 (50 personales) es para los 12 meses. Quien entró durante 2026
+// tiene una meta proporcional a los meses COMPLETOS que le quedaban del año: el
+// mes de entrada no cuenta (entra en marzo → abr–dic = 9 meses → 70×9/12 = 52.5
+// → 53, personales 53×50/70 = 37.9 → 38). Las personales mantienen la misma
+// proporción 50/70 que la meta completa.
+//
+// "Entrada" = fecha de la PRIMERA VENTA que firmó (como trainee), sin importar si
+// después se canceló: es cuando empezó a vender, no cuando graduó a consultor.
+// Quien firmó su primera venta después de junio no participa del Crucero.
+export const CRUISE_LAST_ENTRY_MONTH = 6
+
+export interface CruiseGoal {
+  eligible:       boolean
+  target:         number
+  personalTarget: number
+  // Meses que cuenta la meta (12 = año completo). null si no participa.
+  months:         number | null
+  // Mes de entrada 'YYYY-MM' cuando la meta está prorrateada; null si es completa.
+  entryMonth:     string | null
+}
+
+export function cruiseGoalFor(firstSaleDate: string | null | undefined): CruiseGoal {
+  const full: CruiseGoal = {
+    eligible: true, target: CRUISE_TARGET, personalTarget: CRUISE_PERSONAL_TARGET,
+    months: 12, entryMonth: null,
+  }
+  const d = firstSaleDate?.slice(0, 10)
+  // Sin venta registrada o entró antes del crucero → meta completa.
+  if (!d || d < CRUISE_START) return full
+  const month = Number(d.slice(5, 7))
+  if (d > CRUISE_END || month > CRUISE_LAST_ENTRY_MONTH) {
+    return { eligible: false, target: 0, personalTarget: 0, months: null, entryMonth: d.slice(0, 7) }
+  }
+  const months = 12 - month
+  const target = Math.round(CRUISE_TARGET * months / 12)
+  return {
+    eligible:       true,
+    target,
+    personalTarget: Math.round(target * CRUISE_PERSONAL_TARGET / CRUISE_TARGET),
+    months,
+    entryMonth:     d.slice(0, 7),
+  }
+}
+
+// Primera venta firmada por vendedor (cualquier estado, incluso cancelada), llave
+// = dim_staff.sales_rep (= member_id). Insumo de cruiseGoalFor().
+export const FIRST_SALE_SQL = `
+  SELECT ds.sales_rep AS member_id, LEFT(MIN(fd.closing_date)::varchar, 10) AS first_sale
+  FROM dwh.fact_deals fd
+  JOIN dwh.dim_staff ds
+    ON ds.id_staff = fd.id_staff AND ds.is_current = true
+  WHERE fd.closing_date IS NOT NULL
+    AND ds.sales_rep IS NOT NULL
+  GROUP BY ds.sales_rep`
+
 function currentTeslaPeriod() {
   const now   = new Date()
   const year  = now.getFullYear()

@@ -133,7 +133,27 @@ Total = Ventas personales + Ventas de equipo
 **Quién:** todos los vendedores.
 **Ventana:** **01 ene – 31 dic 2026** (fija; no se puede cambiar por variable de entorno,
 a propósito).
-**Meta:** **70 puntos totales**. Referencia adicional: **50 puntos personales**.
+**Meta:** **70 puntos totales, de los cuales al menos 50 deben ser personales.** Para
+clasificar (✓ en la tarjeta, CLASIFICADO en el leaderboard) hay que cumplir las dos cosas.
+
+**Meta prorrateada para quien entró en 2026** (`cruiseGoalFor()` en `lib/config.ts`):
+- La "entrada" es la fecha de la **primera venta que firmó** (como trainee), aunque luego se
+  cancelara. No es la fecha de graduación a consultor.
+- Meta = `70 × meses / 12`, donde *meses* son los meses completos que quedaban del año
+  **sin contar el mes de entrada**. Personales = `meta × 50 / 70`. Ambos redondeados.
+- Quien firmó su primera venta **después de junio no participa**: no sale en el ranking del
+  crucero ni en el leaderboard, y su tarjeta lo explica en vez de mostrar la meta.
+
+| 1ª venta en | Meses | Meta | Personales |
+|---|---|---|---|
+| 2025 o antes | 12 | 70 | 50 |
+| enero | 11 | 64 | 46 |
+| febrero | 10 | 58 | 41 |
+| marzo | 9 | 53 | 38 |
+| abril | 8 | 47 | 34 |
+| mayo | 7 | 41 | 29 |
+| junio | 6 | 35 | 25 |
+| julio en adelante | — | no participa | — |
 
 **Puntos por venta personal:**
 

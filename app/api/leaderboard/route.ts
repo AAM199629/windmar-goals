@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { unstable_cache } from 'next/cache'
 import { query } from '@/lib/redshift'
 import {
-  CRUISE_START, CRUISE_END, CRUISE_TARGET,
+  CRUISE_START, CRUISE_END, CRUISE_TARGET, FIRST_SALE_SQL, cruiseGoalFor,
   ASISTIDA_POINTS, GRADUATION_POINTS, ACTIVE_DEAL_SQL, ALLOWED_ROLES_SQL,
 } from '@/lib/config'
 
@@ -12,6 +12,9 @@ export interface LeaderboardRow {
   total:          number
   personal:       number
   paceStartDate:  string  // effective start for monthly-pace calculation
+  // Meta propia: 70/50, o prorrateada si firmó su 1ª venta en 2026 (cruiseGoalFor).
+  target:         number
+  personalTarget: number
   breakdown: {
     solar:     number
     roofing:   number
@@ -61,7 +64,7 @@ function dateInCurrentYear(dateStr: string | null): boolean {
 const fetchLeaderboard = unstable_cache(
   async (): Promise<LeaderboardResponse> => {
     // Run all 3 queries in parallel — each is independent
-    const [members, cruiseDealRows, asistidaDealRows] = await Promise.all([
+    const [members, cruiseDealRows, asistidaDealRows, firstSaleRows] = await Promise.all([
 
       // ── 1. Active members ──────────────────────────────────────────────────
       query<MemberRow>(`
@@ -115,7 +118,15 @@ const fetchLeaderboard = unstable_cache(
         GROUP BY stm_mentor.member_id
       `, [CRUISE_START, CRUISE_END]),
 
+      // ── 4. Primera venta firmada → meta prorrateada / elegibilidad ─────────
+      query<{ member_id: string; first_sale: string | null }>(FIRST_SALE_SQL),
+
     ])
+
+    const firstSaleOf: Record<string, string> = {}
+    for (const r of firstSaleRows) {
+      if (r.member_id && r.first_sale) firstSaleOf[r.member_id] = String(r.first_sale).slice(0, 10)
+    }
 
     // ── Build lookup maps ────────────────────────────────────────────────────
     const pipelineMap: Record<string, Record<string, number>> = {}
@@ -140,7 +151,11 @@ const fetchLeaderboard = unstable_cache(
     }
 
     // ── Compute per-member cruise scores ─────────────────────────────────────
-    const rows: LeaderboardRow[] = members.map(m => {
+    // Quien firmó su 1ª venta después de junio no participa del crucero.
+    const rows: LeaderboardRow[] = members
+      .map(m => ({ m, goal: cruiseGoalFor(firstSaleOf[m.member_id]) }))
+      .filter(({ goal }) => goal.eligible)
+      .map(({ m, goal }) => {
       const counts = pipelineMap[m.member_id] ?? {}
 
       const solar   = ((counts['residential solar'] ?? 0) + (counts['commercial solar'] ?? 0)) * 1
@@ -168,7 +183,7 @@ const fetchLeaderboard = unstable_cache(
         ? roleDates[0]
         : CRUISE_START
 
-      return { zohoId: m.member_id, name: m.full_name, total, personal, paceStartDate, breakdown: { solar, roofing, water, pps, asistida, consultor, lider, gerente } }
+      return { zohoId: m.member_id, name: m.full_name, total, personal, paceStartDate, target: goal.target, personalTarget: goal.personalTarget, breakdown: { solar, roofing, water, pps, asistida, consultor, lider, gerente } }
     })
 
     rows.sort((a, b) => b.total - a.total)

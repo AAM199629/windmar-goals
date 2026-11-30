@@ -281,9 +281,12 @@ export default function LeaderboardClient() {
                   const bd    = m.breakdown
                   const total = m.total
                   const recl  = (bd.consultor ?? 0) + (bd.lider ?? 0) + (bd.gerente ?? 0)
-                  const pct   = Math.min(100, (total / cruiseTarget) * 100)
+                  // Meta propia (prorrateada si entró en 2026); filas viejas en caché → global.
+                  const target  = m.target ?? cruiseTarget
+                  const pTarget = m.personalTarget ?? 0
+                  const pct   = Math.min(100, (total / target) * 100)
                   const { icon, color } = rankBadge(i + 1)
-                  const isQualified = total >= cruiseTarget
+                  const isQualified = total >= target && m.personal >= pTarget
                   const rowBg = isQualified
                     ? 'rgba(245,166,35,0.08)'
                     : i < 3 ? 'rgba(21,101,192,0.04)'
@@ -329,7 +332,7 @@ export default function LeaderboardClient() {
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.3rem' }}>
                           <span style={{ fontFamily: 'var(--font-bebas)', fontSize: total > 0 ? '1.35rem' : '1rem', letterSpacing: '0.04em', lineHeight: 1, color: isQualified ? 'var(--orange)' : total > 0 ? 'var(--navy)' : '#ccd3e0' }}>
                             {total > 0 ? fmt(total) : '0'}
-                            <span style={{ fontFamily: 'var(--font-cond)', fontSize: '0.6rem', color: '#aab4cc', marginLeft: 3, letterSpacing: '0.05em' }}>/ {cruiseTarget}</span>
+                            <span style={{ fontFamily: 'var(--font-cond)', fontSize: '0.6rem', color: '#aab4cc', marginLeft: 3, letterSpacing: '0.05em' }}>/ {target}</span>
                           </span>
                           {total > 0 && (
                             <div style={{ width: 72, height: 4, background: '#e4e9f5', borderRadius: 999, overflow: 'hidden' }}>

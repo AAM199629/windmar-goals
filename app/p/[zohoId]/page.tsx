@@ -244,11 +244,21 @@ export default async function DashboardPage({
   })
 
   const cbd = cruise.breakdown ?? {} as any
-  const cruiseSublabel = (
-    (cbd.consultor ?? 0) + (cbd.lider ?? 0) + (cbd.gerente ?? 0)
-  ) > 0
-    ? `${((cbd.consultor ?? 0) + (cbd.lider ?? 0) + (cbd.gerente ?? 0)).toFixed(1)} pts grad.`
-    : undefined
+  // Meta prorrateada: quien firmó su 1ª venta en 2026 tiene meta proporcional a
+  // los meses que le quedaban; quien entró después de junio no participa.
+  const cruiseEligible  = cruise.eligible !== false
+  const cruiseProrated  = cruiseEligible && cruise.months != null && cruise.months < 12 && !!cruise.entryMonth
+  const cruiseEntryName = cruise.entryMonth
+    ? ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(cruise.entryMonth.slice(5, 7)) - 1]
+    : ''
+  const cruiseGradPts = (cbd.consultor ?? 0) + (cbd.lider ?? 0) + (cbd.gerente ?? 0)
+  const cruiseSublabel = [
+    cruiseProrated ? `Meta ajustada · entró en ${cruiseEntryName}` : null,
+    cruiseGradPts > 0 ? `${cruiseGradPts.toFixed(1)} pts grad.` : null,
+  ].filter(Boolean).join(' · ') || undefined
+  const cruiseFaltaTotal    = Math.max(0, cruise.target - (cruise.total ?? 0))
+  const cruiseFaltaPersonal = Math.max(0, (cruise.personalTarget ?? 0) - (cruise.personal ?? 0))
+  const cruiseMet = cruiseEligible && cruiseFaltaTotal === 0 && cruiseFaltaPersonal === 0
 
   return (
     <main className="dashboard">
@@ -281,7 +291,7 @@ export default async function DashboardPage({
           progressIcon="🚗"
         />
 
-        <GoalCard
+        {cruiseEligible && <GoalCard
           title="CRUISE COMPETITION"
           current={cruise.total ?? 0}
           target={cruise.target}
@@ -292,7 +302,7 @@ export default async function DashboardPage({
           bgSize="contain"
           unit="pts"
           progressIcon="🚢"
-        />
+        />}
 
         {competenciaTesla && (
           <GoalCard
@@ -373,12 +383,30 @@ export default async function DashboardPage({
             <dt>Grad. Consultor</dt><dd>{(cbd.consultor ?? 0).toFixed(1)}</dd>
             <dt>Grad. Líder</dt><dd>{(cbd.lider ?? 0).toFixed(1)}</dd>
             <dt>Grad. Gerente</dt><dd>{(cbd.gerente ?? 0).toFixed(1)}</dd>
-            <dt>Pts personales</dt><dd>{(cruise.personal ?? 0).toFixed(1)} / {cruise.personalTarget ?? '—'}</dd>
-            <dt>Total</dt><dd className="highlight">{(cruise.total ?? 0).toFixed(1)} / {cruise.target}</dd>
-            <dt>Faltan</dt>
-            <dd>{(cruise.total ?? 0) >= cruise.target
-              ? '✓ Meta cumplida'
-              : `${(cruise.target - (cruise.total ?? 0)).toFixed(1)} pts`}</dd>
+            {cruiseEligible ? (
+              <>
+                <dt>Pts personales</dt><dd>{(cruise.personal ?? 0).toFixed(1)} / {cruise.personalTarget ?? '—'}</dd>
+                <dt>Total</dt><dd className="highlight">{(cruise.total ?? 0).toFixed(1)} / {cruise.target}</dd>
+                {cruiseProrated && (
+                  <>
+                    <dt>Meta ajustada</dt>
+                    <dd>Entró en {cruiseEntryName} · {cruise.months} meses</dd>
+                  </>
+                )}
+                <dt>Faltan</dt>
+                <dd>{cruiseMet
+                  ? '✓ Meta cumplida'
+                  : [
+                      cruiseFaltaTotal > 0 ? `${cruiseFaltaTotal.toFixed(1)} pts` : null,
+                      cruiseFaltaPersonal > 0 ? `${cruiseFaltaPersonal.toFixed(1)} personales` : null,
+                    ].filter(Boolean).join(' · ')}</dd>
+              </>
+            ) : (
+              <>
+                <dt>Crucero</dt>
+                <dd>No participa — su 1ª venta fue en {cruiseEntryName} (solo participan quienes entraron hasta junio)</dd>
+              </>
+            )}
             {myCruiseRank !== null && (
               <>
                 <dt>Posición</dt>
@@ -429,7 +457,7 @@ export default async function DashboardPage({
                       {/* Estar en el top 50 no es lo mismo que ir al crucero: se va
                           llegando a los 70 pts, así que se marca quién ya clasificó. */}
                       {r.qualified && (
-                        <span title={`Ya llegó a ${cruise.target} pts`} style={{
+                        <span title="Ya llegó a su meta" style={{
                           flexShrink: 0, fontFamily: 'var(--font-cond)', fontWeight: 700,
                           fontSize: '0.66rem', color: '#1a7f4b',
                         }}>✓</span>
@@ -467,8 +495,8 @@ export default async function DashboardPage({
                         fontSize: '0.82rem', color: 'var(--navy)',
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                       }}>{metrics.name} (tú)</span>
-                      {(cruise.total ?? 0) >= cruise.target && (
-                        <span title={`Ya llegó a ${cruise.target} pts`} style={{
+                      {cruiseMet && (
+                        <span title="Ya llegó a su meta" style={{
                           flexShrink: 0, fontFamily: 'var(--font-cond)', fontWeight: 700,
                           fontSize: '0.66rem', color: '#1a7f4b',
                         }}>✓</span>

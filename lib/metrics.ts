@@ -3,8 +3,7 @@ import {
   GRADUATION_POINTS,
   TESLA_TARGET,
   TESLA_PIPELINES,
-  CRUISE_TARGET,
-  CRUISE_PERSONAL_TARGET,
+  cruiseGoalFor,
   ASISTIDA_POINTS,
   monthlyTarget,
   normalizeRole,
@@ -170,6 +169,10 @@ export interface GoalsMetrics {
     target:         number
     personalTarget: number
     breakdown:      CruiseBreakdown
+    // Meta prorrateada (ver cruiseGoalFor). Ausentes en métricas viejas del KV.
+    eligible?:      boolean          // false = entró después de junio, no participa
+    months?:        number | null    // meses que cuenta la meta (12 = completa)
+    entryMonth?:    string | null    // 'YYYY-MM' de la 1ª venta si está prorrateada
   }
   monthly: {
     current:   number
@@ -262,12 +265,14 @@ export function buildMetrics(params: {
   weekStart:          string
   cruiseStart:        string
   cruiseEnd:          string
+  // Fecha de la 1ª venta firmada (como trainee): prorratea la meta del crucero.
+  firstSaleDate?:     string | null
 }): GoalsMetrics {
   const {
     member, teslaCounts, teamCounts, cruiseCounts, teamMembers, directLineMembers,
     asistidaCount, monthlyCount, weeklyPipelines, monthlyPipelines, teslaCompCounts,
     lideresCounts, lideresTraineeCounts,
-    currentMonth, weekStart, cruiseStart, cruiseEnd,
+    currentMonth, weekStart, cruiseStart, cruiseEnd, firstSaleDate,
   } = params
 
   const role = normalizeRole(member.sales_role)
@@ -297,6 +302,8 @@ export function buildMetrics(params: {
     cruiseBreakdown.lider     += grad.lider
     cruiseBreakdown.gerente   += grad.gerente
   }
+
+  const cruiseGoal = cruiseGoalFor(firstSaleDate)
 
   const cruiseTotal = cruisePtsPersonal
     + cruiseBreakdown.asistida
@@ -467,9 +474,12 @@ export function buildMetrics(params: {
     cruise: {
       total:          cruiseTotal,
       personal:       cruisePtsPersonal,
-      target:         CRUISE_TARGET,
-      personalTarget: CRUISE_PERSONAL_TARGET,
+      target:         cruiseGoal.target,
+      personalTarget: cruiseGoal.personalTarget,
       breakdown:      cruiseBreakdown,
+      eligible:       cruiseGoal.eligible,
+      months:         cruiseGoal.months,
+      entryMonth:     cruiseGoal.entryMonth,
     },
     monthly: {
       current:   weightedMonthly,
