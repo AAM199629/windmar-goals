@@ -107,9 +107,64 @@ export const CRUISE_TOP_N = 50
 // on_hold_status vive en dwh.dim_status_reason (alias `dsr` en todas las queries);
 // es NULL para deals activos y cualquier valor no-nulo es un estado "On Hold - ...".
 // Constante estática (no input de usuario) → interpolarla en SQL es seguro.
-export const ACTIVE_DEAL_SQL =
-  `dsr.stage <> 'Cancelled' ` +
-  `AND (dsr.on_hold_status IS NULL OR TRIM(dsr.on_hold_status) = '')`
+// Parametrizada por alias para poder reusarla dentro de subqueries que ya tienen
+// un `dsr` en el scope exterior (ver TRAINEE_ORDINAL_JOIN).
+export const activeDealSql = (dsr = 'dsr') =>
+  `${dsr}.stage <> 'Cancelled' ` +
+  `AND (${dsr}.on_hold_status IS NULL OR TRIM(${dsr}.on_hold_status) = '')`
+
+export const ACTIVE_DEAL_SQL = activeDealSql()
+
+// ── Venta asistida: qué cuenta como "1ª–4ª venta de un trainee" ────────────────
+// El criterio original era solo `dim_staff.trainee_sales IN ('1st Sale'…'4th Sale')`,
+// un campo que se llena A MANO en Zoho. Muchas veces queda vacío aunque la venta sí
+// sea la 1ª–4ª del trainee (p. ej. 105534, 1ª venta de Samuel Muniz → Merari
+// Velazquez), y otras está puesto en Zoho pero el ETL no lo baja a `dim_staff`.
+//
+// Solución: seguir aceptando el campo cuando está puesto, y CAER a un ordinal
+// calculado cuando está vacío. Es una unión, no un reemplazo — nadie pierde puntos
+// que ya tenía visibles en su tarjeta, que en medio de una competencia viva importa
+// más que la pureza del criterio.
+//
+// El ordinal se calcula sobre el historial COMPLETO de ventas activas del vendedor
+// (no solo las del período de la competencia): si su 1ª venta fue en 2024, la de
+// 2026 es la 2ª, no la 1ª.
+//
+// La guardia `consultor_start_date` es la que evita contarle a un veterano sus
+// primeras 4 ventas: solo cuenta si la venta cerró ANTES de que graduara a
+// Consultor. No se filtra por `sales_role = 'Trainee'` actual porque el rol es
+// estado presente — quien ya graduó perdería asistidas que hizo siendo trainee.
+//
+// La Competencia Tesla NO lo usa: ya cerró con corte congelado (comptesla-corte).
+export const TRAINEE_ORDINAL_JOIN = `
+  JOIN (
+    SELECT fd_ord.id_staff,
+           ROW_NUMBER() OVER (
+             PARTITION BY ds_ord.sales_rep
+             ORDER BY fd_ord.closing_date, fd_ord.zoho_deal_id
+           ) AS n
+    FROM dwh.fact_deals fd_ord
+    JOIN dwh.dim_status_reason dsr_ord
+      ON dsr_ord.id_status_reason = fd_ord.id_status_reason AND dsr_ord.is_current = true
+    JOIN dwh.dim_staff ds_ord
+      ON ds_ord.id_staff = fd_ord.id_staff AND ds_ord.is_current = true
+    WHERE fd_ord.closing_date IS NOT NULL
+      AND ${activeDealSql('dsr_ord')}
+  ) trainee_ord ON trainee_ord.id_staff = fd.id_staff`
+
+// Requiere TRAINEE_ORDINAL_JOIN en el FROM y los alias `ds` (dim_staff),
+// `fd` (fact_deals) y `stm_trainee` (dim_sales_team_member del vendedor).
+export const TRAINEE_SALE_SQL = `(
+    ds.trainee_sales IN ('1st Sale', '2nd Sale', '3rd Sale', '4th Sale')
+    OR (
+      trainee_ord.n <= 4
+      AND (
+        stm_trainee.consultor_start_date IS NULL
+        OR stm_trainee.consultor_start_date = ''
+        OR fd.closing_date < LEFT(stm_trainee.consultor_start_date, 10)::date
+      )
+    )
+  )`
 
 // Únicos sales_role que se muestran en el dashboard (los 7 roles de venta válidos).
 // Excluye Trainee, Otro/Empleado, Canvassing Coordinator, Supervisor Regional,

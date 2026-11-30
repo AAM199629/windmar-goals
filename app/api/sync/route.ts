@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { query } from '@/lib/redshift'
 import { setMetrics, setMembersList, setCruiseRankings, setCruiseRanks, setCruiseFinal, getCruiseFinal, setComptesaRankings, setGerenteAccionistaRankings, setCLideresRankings, type CruiseRankEntry, type ComptesaRankings, type GerenteAccionistaRankEntry, type CLideresRankEntry } from '@/lib/kv'
 import { buildMetrics, type GoalsMetrics, type RepMember, type PipelineCounts, type Career2027Input } from '@/lib/metrics'
-import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, cruiseFrozen, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027 } from '@/lib/config'
+import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, cruiseFrozen, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027 } from '@/lib/config'
 import type { MemberEntry } from '@/lib/kv'
 
 function currentYYYYMM() {
@@ -197,6 +197,7 @@ async function runSync(month: string) {
         ON dsr.id_status_reason = fd.id_status_reason AND dsr.is_current = true
       JOIN dwh.dim_staff ds
         ON ds.id_staff = fd.id_staff AND ds.is_current = true
+      ${TRAINEE_ORDINAL_JOIN}
       LEFT JOIN dw_zoho.dim_sales_team_member stm_trainee
         ON stm_trainee.member_id = ds.sales_rep
       LEFT JOIN dw_zoho.dim_sales_team_member stm_mentor
@@ -205,7 +206,7 @@ async function runSync(month: string) {
         AND fd.closing_date <= $2
         AND fd.closing_date IS NOT NULL
         AND ${ACTIVE_DEAL_SQL}
-        AND ds.trainee_sales IN ('1st Sale', '2nd Sale', '3rd Sale', '4th Sale')
+        AND ${TRAINEE_SALE_SQL}
         AND stm_mentor.member_id IS NOT NULL
       GROUP BY stm_mentor.member_id
     `, [CRUISE_START, CRUISE_END])
@@ -355,6 +356,7 @@ async function runSync(month: string) {
         ON dsr.id_status_reason = fd.id_status_reason AND dsr.is_current = true
       JOIN dwh.dim_staff ds
         ON ds.id_staff = fd.id_staff AND ds.is_current = true
+      ${TRAINEE_ORDINAL_JOIN}
       LEFT JOIN dw_zoho.dim_sales_team_member stm_trainee
         ON stm_trainee.member_id = ds.sales_rep
       LEFT JOIN dw_zoho.dim_sales_team_member stm_mentor
@@ -363,7 +365,7 @@ async function runSync(month: string) {
         AND fd.closing_date <= $2
         AND fd.closing_date IS NOT NULL
         AND ${ACTIVE_DEAL_SQL}
-        AND ds.trainee_sales IN ('1st Sale', '2nd Sale', '3rd Sale', '4th Sale')
+        AND ${TRAINEE_SALE_SQL}
         AND stm_mentor.member_id IS NOT NULL
       GROUP BY stm_mentor.member_id, LOWER(dp.pipeline)
     `, [CLIDERES_START, CLIDERES_END])
