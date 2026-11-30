@@ -535,6 +535,28 @@ graduaste este año.
 
 Consultores y trainees de tu primera línea **no suman** en esta tarjeta.
 
+### Plan de carrera 2027: Graduación nueva + rangos Elite
+
+Se activa solo el **1 ene 2027** (`ELITE_START`; para probar antes: `ELITE_START_DATE=2026-09-01`). Antes de esa fecha todo queda como arriba. Constantes en `lib/config.ts` (`GRAD_2027`, `ELITE_RULES`, `ELITE_PERKS`).
+
+**Puntos 2027:** toda venta activa vale **1 pt si es de $10,000 o más** y **½ pt si es de menos**, sin importar el producto. Solo cuentan los pipelines de venta (Solar res./com., Roofing, PPS, Agua): *service* no tiene monto y no es venta. **Roofing siempre vale 1 pt**: cuando va con solar, Zoho le pasa el monto completo al caso solar y el deal de roofing queda con monto bajo o vacío. Cualquier otro deal **sin monto** cae a ½ pt.
+
+| Tarjeta | Quién la ve | Requisito |
+|---|---|---|
+| GRADUACIÓN → Líder | Consultor | 15 pts en el mes calendario (propios + 1ª línea), incluyendo 5 personales |
+| GRADUACIÓN → Gerente | Líder | 30 pts en el mes (propios + 1ª + 2ª línea), incluyendo 5 personales |
+| CONSULTOR ELITE | Consultor | 8 pts personales en el mes calendario |
+| LÍDER ELITE | Líder | En los últimos 3 meses: 5 pts personales (suma) + 1 trainee + 1 consultor desarrollados |
+| GERENTE ELITE | Gerente | En los últimos 3 meses: 5 pts personales (suma) + 2 trainees + 1 consultor desarrollados |
+
+- **Últimos 3 meses** = el mes en curso + los 2 anteriores, en vivo. El mantenimiento oficial ("3 meses calendario completos") solo se menciona en el texto de la tarjeta.
+- **Trainee desarrollado** = alguien de tu 1ª línea (`sponsor_id`) cuya **primera venta de toda la carrera** cae dentro de la ventana.
+- **Consultor desarrollado** = alguien de tu 1ª línea con `consultor_start_date` dentro de la ventana.
+- **1ª y 2ª línea** se arman con la genealogía completa por `sponsor_id`, trainees incluidos. Las ventas de un trainee le suman a la línea de su sponsor; no se suman otra vez como asistidas.
+- Si el `sales_role` ya contiene "Elite", la tarjeta pasa a modo **mantenimiento**. Cualquier rol con "elite" entra al dashboard (`ALLOWED_ROLES_SQL`).
+- **Gerentes:** siguen viendo Team Builder, porque no hay graduación por encima de Gerente.
+- **Trainee → Consultor** (4 pts netos de por vida) no tiene tarjeta, porque los trainees no tienen dashboard.
+
 ---
 
 ## Parte 6 — Promotores

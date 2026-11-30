@@ -109,8 +109,11 @@ export const ALLOWED_SALES_ROLES = [
 // Fragmento SQL para filtrar por rol permitido. La columna sales_role va sin alias
 // (las queries de miembros seleccionan de dim_sales_team_member sin alias).
 // Valores estáticos → interpolación segura.
+// Los rangos Elite (desde ene 2027) todavía no existen en Zoho y no sabemos el
+// nombre exacto que les van a dar ("Consultor Elite", "Empleado - Lider Elite"…),
+// así que cualquier sales_role que contenga "elite" también entra.
 export const ALLOWED_ROLES_SQL =
-  `sales_role IN (${ALLOWED_SALES_ROLES.map(r => `'${r}'`).join(', ')})`
+  `(sales_role IN (${ALLOWED_SALES_ROLES.map(r => `'${r}'`).join(', ')}) OR LOWER(sales_role) LIKE '%elite%')`
 
 // ── Promotores ─────────────────────────────────────────────────────────────────
 // Los promotores NO venden: generan leads para que un vendedor cierre. Están
@@ -228,6 +231,87 @@ export const GRAD_POINTS: Record<string, Record<string, number>> = {
 
 export const GRAD_TARGET: Record<string, number> = {
   trainee: 20, consultor: 20, lider: 20, gerente: 40,
+}
+
+// ── Plan de carrera 2027 (rangos Elite + Graduación nueva) ─────────────────────
+// Desde ELITE_START la tarjeta GRADUACIÓN usa las reglas nuevas y aparecen las
+// tarjetas CONSULTOR / LÍDER / GERENTE ELITE. Antes de esa fecha todo sigue igual.
+// Para probarlo antes de enero: ELITE_START_DATE=2026-09-01 en el entorno.
+export const ELITE_START = process.env.ELITE_START_DATE ?? '2027-01-01'
+
+// `month` = YYYY-MM del sync. El periodo arranca el mes que contiene ELITE_START.
+export function isElitePeriod(month: string): boolean {
+  return month >= ELITE_START.slice(0, 7)
+}
+
+// Puntos 2027: toda venta activa vale 1 pt si es ≥ $10k y ½ pt si es menor, sin
+// importar el producto. Solo los pipelines de VENTA: 'service' y los de O&M no
+// tienen monto (y no son ventas), así que se excluyen. Un deal sin monto (null/0)
+// cae a ½ pt.
+// Excepción: ROOFING siempre vale 1 pt. Cuando el roofing va con solar, Zoho le
+// pasa el monto completo al caso solar y el deal de roofing queda con monto bajo
+// o vacío (~20% sin monto en nov 2026), así que el monto no sirve para roofing.
+export const POINTS_2027_THRESHOLD = 10000
+export const POINTS_2027_PIPELINES = ['residential solar', 'commercial solar', 'roofing', 'pps', 'water products']
+export const POINTS_2027_FULL_PIPELINES = ['roofing']
+export const POINTS_2027_PIPELINES_SQL =
+  `LOWER(dp.pipeline) IN (${POINTS_2027_PIPELINES.map(p => `'${p}'`).join(', ')})`
+// Condición SQL de "vale 1 pt completo" (requiere alias fd y dp).
+export const POINTS_2027_FULL_SQL =
+  `(COALESCE(fd.amount, 0) >= ${POINTS_2027_THRESHOLD} OR LOWER(dp.pipeline) IN (${POINTS_2027_FULL_PIPELINES.map(p => `'${p}'`).join(', ')}))`
+export const points2027 = (ge10k: number, lt10k: number) => ge10k + lt10k * 0.5
+
+// Graduación 2027 (mes calendario). `lines` = cuántas líneas de equipo suman:
+// Líder = propios + 1ª línea · Gerente = propios + 1ª + 2ª línea. En ambos casos
+// el total tiene que incluir `personal` puntos propios.
+export const GRAD_2027: Record<'lider' | 'gerente', { total: number; personal: number; lines: 1 | 2 }> = {
+  lider:   { total: 15, personal: 5, lines: 1 },
+  gerente: { total: 30, personal: 5, lines: 2 },
+}
+
+// Rangos Elite. Consultor Elite se califica en un mes calendario; Líder y Gerente
+// Elite en una ventana de los últimos ELITE_WINDOW_MONTHS meses (mes en curso + 2
+// anteriores, en vivo). "Desarrollar un trainee" = alguien de tu 1ª línea
+// (sponsor_id) que hizo su 1ª venta dentro de la ventana; "desarrollar un
+// consultor" = alguien de tu 1ª línea con consultor_start_date dentro de la ventana.
+export const ELITE_WINDOW_MONTHS = 3
+export const ELITE_RULES = {
+  consultor: { personalMonth: 8 },
+  lider:     { personal3m: 5, trainees: 1, consultores: 1 },
+  gerente:   { personal3m: 5, trainees: 2, consultores: 1 },
+} as const
+
+// Lo que gana cada rango Elite (tabla del plan de carrera 2027). Solo texto para
+// las reglas de la tarjeta.
+export const ELITE_PERKS: Record<'consultor' | 'lider' | 'gerente', string[]> = {
+  consultor: [
+    'Comisión personal 5.5% (vs 5%)',
+    'Primera línea 0.5%',
+    'Marketing Match leads: $250/mes',
+    'Mantenimiento: recalificar en los últimos 3 meses calendario completos · sin gracia',
+  ],
+  lider: [
+    'Comisión personal 6.5% · 1ª línea 1% · 2ª línea 0.5%',
+    'Company Leads + Company Recruits',
+    'Bono de Ruleta por Graduación',
+    'Marketing Match: leads $500/mes · reclutamiento $250/mes',
+    'SPIFF Budget $500/mes',
+    'Mantenimiento: últimos 3 meses calendario completos · gracia 1 mes',
+  ],
+  gerente: [
+    'Comisión personal 7.5% · 1ª línea 2% · 2ª línea 0.5%',
+    'Company Leads + Company Recruits + Promotores',
+    'Career Installs: ventas de trainees cuentan ½ punto',
+    'Bono de Ruleta por Graduación',
+    'Marketing Match: leads $1,000/mes · reclutamiento $1,000/mes',
+    'SPIFF Budget $2,000/mes',
+    'Mantenimiento: últimos 3 meses calendario completos · gracia 1 mes',
+  ],
+}
+
+// ¿Ya tiene el rango Elite en Zoho? (sales_role contiene "elite")
+export function isEliteRole(role: string | null | undefined): boolean {
+  return (role ?? '').toLowerCase().includes('elite')
 }
 
 // ── Competencia Tesla (01 jul – 15 oct 2026; corte final +6 días) ──────────────

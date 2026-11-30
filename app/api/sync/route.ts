@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { query } from '@/lib/redshift'
 import { setMetrics, setMembersList, setCruiseRankings, setCruiseRanks, setComptesaRankings, setGerenteAccionistaRankings, setCLideresRankings, type CruiseRankEntry, type ComptesaRankings, type GerenteAccionistaRankEntry, type CLideresRankEntry } from '@/lib/kv'
-import { buildMetrics, type RepMember, type PipelineCounts } from '@/lib/metrics'
-import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, PROMOTOR_ROLES_SQL, promotorActiveSql } from '@/lib/config'
+import { buildMetrics, type RepMember, type PipelineCounts, type Career2027Input } from '@/lib/metrics'
+import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027 } from '@/lib/config'
 import type { MemberEntry } from '@/lib/kv'
 
 function currentYYYYMM() {
@@ -14,6 +14,17 @@ function monthRange(yyyymm: string): { first: string; last: string } {
   const [year, mm] = yyyymm.split('-')
   const lastDay = new Date(Number(year), Number(mm), 0).getDate()
   return { first: `${year}-${mm}-01`, last: `${year}-${mm}-${lastDay}` }
+}
+
+// Los últimos `n` meses terminando en `yyyymm` (incluido), del más viejo al más nuevo.
+function lastMonths(yyyymm: string, n: number): string[] {
+  const [y, m] = yyyymm.split('-').map(Number)
+  const out: string[] = []
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(y, m - 1 - i, 1)
+    out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
+  }
+  return out
 }
 
 function currentWeekRange(): { monday: string; sunday: string } {
@@ -116,8 +127,8 @@ async function runSync(month: string) {
     // poder atravesar trainees, promotores e inactivos. Si se cortara en ellos se
     // perdería toda su descendencia (p. ej. las líneas 3 y 4 que cuelgan de un
     // trainee). Solo se usa para armar el árbol, no para mostrar a nadie.
-    const genealogyRows = await query<{ member_id: string; sponsor_id: string | null }>(`
-      SELECT member_id, sponsor_id
+    const genealogyRows = await query<{ member_id: string; sponsor_id: string | null; full_name: string | null; consultor_start_date: string | null }>(`
+      SELECT member_id, sponsor_id, full_name, consultor_start_date
       FROM dw_zoho.dim_sales_team_member
       WHERE member_id IS NOT NULL
     `)
@@ -375,6 +386,98 @@ async function runSync(month: string) {
       teslaCompMap[r.mentor_id] = e
     }
 
+    // ── 8c. Plan de carrera 2027 (Graduación nueva + Elite) ──────────────────
+    // Solo desde ELITE_START. Puntos 2027 = 1 por venta ≥ $10k (o roofing), ½ por
+    // venta menor, en cualquier pipeline de venta. Se agrupa por vendedor (ds.sales_rep, ver
+    // memoria "atribución sales_rep") y por mes de cierre, para toda la ventana de
+    // ELITE_WINDOW_MONTHS meses. Incluye a los trainees: sus ventas suman a la 1ª
+    // línea de su sponsor.
+    const elite2027  = isElitePeriod(month)
+    const eliteMonths = elite2027 ? lastMonths(month, ELITE_WINDOW_MONTHS) : []
+    const eliteStart  = eliteMonths.length ? `${eliteMonths[0]}-01` : first
+    const career2027PtsRows = elite2027 ? await query<{ member_id: string; mes: string; ge10k: string | number; lt10k: string | number }>(`
+      SELECT stm.member_id,
+             TO_CHAR(fd.closing_date, 'YYYY-MM') AS mes,
+             SUM(CASE WHEN ${POINTS_2027_FULL_SQL} THEN 1 ELSE 0 END) AS ge10k,
+             SUM(CASE WHEN ${POINTS_2027_FULL_SQL} THEN 0 ELSE 1 END) AS lt10k
+      FROM dwh.fact_deals fd
+      JOIN dwh.dim_profiles dp
+        ON dp.id_profile = fd.id_profile
+      JOIN dwh.dim_status_reason dsr
+        ON dsr.id_status_reason = fd.id_status_reason AND dsr.is_current = true
+      JOIN dwh.dim_staff ds
+        ON ds.id_staff = fd.id_staff AND ds.is_current = true
+      LEFT JOIN dw_zoho.dim_sales_team_member stm
+        ON stm.member_id = ds.sales_rep
+      WHERE fd.closing_date >= $1
+        AND fd.closing_date <= $2
+        AND ${ACTIVE_DEAL_SQL}
+        AND ${POINTS_2027_PIPELINES_SQL}
+        AND stm.member_id IS NOT NULL
+      GROUP BY stm.member_id, TO_CHAR(fd.closing_date, 'YYYY-MM')
+    `, [eliteStart, last]) : []
+
+    // 1ª venta de toda la carrera por vendedor (cualquier pipeline de venta), solo
+    // los que la hicieron dentro de la ventana → "trainee desarrollado" para su sponsor.
+    const eliteFirstSaleRows = elite2027 ? await query<{ member_id: string; first_sale: string }>(`
+      SELECT ds.sales_rep AS member_id, MIN(fd.closing_date)::varchar AS first_sale
+      FROM dwh.fact_deals fd
+      JOIN dwh.dim_profiles dp
+        ON dp.id_profile = fd.id_profile
+      JOIN dwh.dim_status_reason dsr
+        ON dsr.id_status_reason = fd.id_status_reason AND dsr.is_current = true
+      JOIN dwh.dim_staff ds
+        ON ds.id_staff = fd.id_staff AND ds.is_current = true
+      WHERE fd.closing_date IS NOT NULL
+        AND ${ACTIVE_DEAL_SQL}
+        AND ${POINTS_2027_PIPELINES_SQL}
+        AND ds.sales_rep IS NOT NULL
+      GROUP BY ds.sales_rep
+      HAVING MIN(fd.closing_date) >= $1 AND MIN(fd.closing_date) <= $2
+    `, [eliteStart, last]) : []
+
+    // Árbol por sponsor_id (genealogía completa, incluye trainees) + nombres.
+    const career2027Of: Record<string, Career2027Input> = {}
+    if (elite2027) {
+      const personalByMember: Record<string, Record<string, { ge10k: number; lt10k: number }>> = {}
+      for (const r of career2027PtsRows) {
+        ;(personalByMember[r.member_id] ??= {})[r.mes] = { ge10k: Number(r.ge10k) || 0, lt10k: Number(r.lt10k) || 0 }
+      }
+      const monthPts = (id: string) => {
+        const c = personalByMember[id]?.[month]
+        return c ? points2027(c.ge10k, c.lt10k) : 0
+      }
+      const eliteFirstSaleOf: Record<string, string> = {}
+      for (const r of eliteFirstSaleRows) eliteFirstSaleOf[r.member_id] = String(r.first_sale).slice(0, 10)
+
+      const childrenOf: Record<string, string[]> = {}
+      const genInfo: Record<string, { name: string; consultorStart: string | null }> = {}
+      for (const g of genealogyRows) {
+        genInfo[g.member_id] = { name: g.full_name ?? g.member_id, consultorStart: g.consultor_start_date }
+        if (g.sponsor_id && g.sponsor_id !== g.member_id) (childrenOf[g.sponsor_id] ??= []).push(g.member_id)
+      }
+      const winEnd = last
+      for (const m of members) {
+        const firstLine  = childrenOf[m.member_id] ?? []
+        const secondLine = firstLine.flatMap(c => childrenOf[c] ?? []).filter(id => id !== m.member_id)
+        const traineesDeveloped = firstLine
+          .filter(id => eliteFirstSaleOf[id])
+          .map(id => ({ name: genInfo[id]?.name ?? id, date: eliteFirstSaleOf[id] }))
+        const consultoresDeveloped = firstLine
+          .map(id => ({ id, d: (genInfo[id]?.consultorStart ?? '').slice(0, 10) }))
+          .filter(x => x.d && x.d >= eliteStart && x.d <= winEnd)
+          .map(x => ({ name: genInfo[x.id]?.name ?? x.id, date: x.d }))
+        career2027Of[m.member_id] = {
+          windowMonths:     eliteMonths,
+          personalByMonth:  personalByMember[m.member_id] ?? {},
+          firstLineMonth:   firstLine.reduce((a, id) => a + monthPts(id), 0),
+          secondLineMonth:  secondLine.reduce((a, id) => a + monthPts(id), 0),
+          traineesDeveloped,
+          consultoresDeveloped,
+        }
+      }
+    }
+
     // ── 9. Build lookup maps ──────────────────────────────────────────────────
     const teslaPipelineMap    = toPipelineMap(personalTeslaRows)
     const teamPipelineMap     = buildTeamMap(teslaPipelineMap, sponsorOf)
@@ -434,6 +537,7 @@ async function runSync(month: string) {
             cruiseStart:       CRUISE_START,
             cruiseEnd:         CRUISE_END,
             firstSaleDate:     firstSaleOf[member.member_id] ?? null,
+            career2027:        career2027Of[member.member_id] ?? null,
           })
 
           await setMetrics(member.member_id, metrics)
