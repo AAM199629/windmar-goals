@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { query } from '@/lib/redshift'
-import { setMetrics, setMembersList, setCruiseRankings, setCruiseRanks, setComptesaRankings, setGerenteAccionistaRankings, setCLideresRankings, type CruiseRankEntry, type ComptesaRankings, type GerenteAccionistaRankEntry, type CLideresRankEntry } from '@/lib/kv'
-import { buildMetrics, type RepMember, type PipelineCounts, type Career2027Input } from '@/lib/metrics'
-import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027 } from '@/lib/config'
+import { setMetrics, setMembersList, setCruiseRankings, setCruiseRanks, setCruiseFinal, getCruiseFinal, setComptesaRankings, setGerenteAccionistaRankings, setCLideresRankings, type CruiseRankEntry, type ComptesaRankings, type GerenteAccionistaRankEntry, type CLideresRankEntry } from '@/lib/kv'
+import { buildMetrics, type GoalsMetrics, type RepMember, type PipelineCounts, type Career2027Input } from '@/lib/metrics'
+import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, cruiseFrozen, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027 } from '@/lib/config'
 import type { MemberEntry } from '@/lib/kv'
 
 function currentYYYYMM() {
@@ -511,6 +511,11 @@ async function runSync(month: string) {
     // ── 10. Build and persist metrics for each member ─────────────────────────
     const results: Array<{ zohoId: string; name: string; ok: boolean; error?: string }> = []
     const cruiseRank: CruiseRankEntry[] = []
+    // Crucero 2026 congelado: desde el día después de CRUISE_CUTOFF se muestra la
+    // copia final guardada en el último sync antes del corte. Si por alguna razón
+    // no existe, se sigue calculando en vivo.
+    const frozenCruise = cruiseFrozen() ? await getCruiseFinal() : null
+    const cruiseByMember: Record<string, GoalsMetrics['cruise']> = {}
     const comptesla: Array<{ zohoId: string; name: string; role: string; points: number; ventas: number; epc: number }> = []
     const gerentea: GerenteAccionistaRankEntry[] = []
     const clideres: CLideresRankEntry[] = []
@@ -539,6 +544,10 @@ async function runSync(month: string) {
             firstSaleDate:     firstSaleOf[member.member_id] ?? null,
             career2027:        career2027Of[member.member_id] ?? null,
           })
+
+          const frozen = frozenCruise?.byMember[member.member_id]
+          if (frozen) metrics.cruise = frozen
+          cruiseByMember[member.member_id] = metrics.cruise
 
           await setMetrics(member.member_id, metrics)
           // Crucero: participan todos los vendedores activos sin filtro de rol,
@@ -601,13 +610,27 @@ async function runSync(month: string) {
     // baile entre syncs cuando dos vendedores están empatados en total.
     cruiseRank.sort((a, b) =>
       b.total - a.total || b.personal - a.personal || a.name.localeCompare(b.name))
-    await setCruiseRankings(cruiseRank.slice(0, CRUISE_TOP_N))
 
     // El puesto de TODOS (no solo el de los 15 primeros): la tarjeta le muestra a
     // cada quien en qué número va del roster completo aunque esté fuera del top.
     const cruiseRanks: Record<string, number> = {}
     cruiseRank.forEach((c, i) => { cruiseRanks[c.zohoId] = i + 1 })
-    await setCruiseRanks({ rosterSize: cruiseRank.length, ranks: cruiseRanks })
+
+    if (frozenCruise) {
+      // Después del corte: se re-publican las listas congeladas (las llaves con
+      // TTL vencerían si no se reescriben).
+      await setCruiseRankings(frozenCruise.rankings)
+      await setCruiseRanks(frozenCruise.ranks)
+    } else {
+      const rankings = cruiseRank.slice(0, CRUISE_TOP_N)
+      const ranks    = { rosterSize: cruiseRank.length, ranks: cruiseRanks }
+      await setCruiseRankings(rankings)
+      await setCruiseRanks(ranks)
+      // Hasta el corte, cada sync deja la copia final al día.
+      if (!cruiseFrozen()) {
+        await setCruiseFinal({ takenAt: new Date().toISOString(), byMember: cruiseByMember, rankings, ranks })
+      }
+    }
 
     // ── 10b. Competencia Tesla: top 10 por rol (trainees NO participan) ────────
     const rankings: ComptesaRankings = {}

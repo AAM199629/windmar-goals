@@ -78,6 +78,25 @@ export const TESLA_END   = process.env.TESLA_END_DATE   ?? _tesla.end
 export const CRUISE_START = '2026-01-01'
 export const CRUISE_END   = '2026-12-31'
 
+// Cierre del crucero 2026. Hasta CRUISE_CUTOFF (inclusive, hora de PR) se siguen
+// recalculando las ventas cerradas en 2026 mientras se completan documentos, y en
+// cada corrida se guarda una copia "final" en KV. Desde el día siguiente la
+// tarjeta, el top 50 y /leaderboard muestran esa copia congelada. Después de
+// CRUISE_CARD_UNTIL la tarjeta desaparece del perfil (si para entonces no hay
+// reglas del crucero 2027).
+export const CRUISE_CUTOFF     = '2027-01-08'
+export const CRUISE_CARD_UNTIL = '2027-01-31'
+
+export function todayPR(now = new Date()): string {
+  return now.toLocaleDateString('en-CA', { timeZone: 'America/Puerto_Rico' }) // YYYY-MM-DD
+}
+export function cruiseFrozen(now = new Date()): boolean {
+  return todayPR(now) > CRUISE_CUTOFF
+}
+export function cruiseCardVisible(now = new Date()): boolean {
+  return todayPR(now) <= CRUISE_CARD_UNTIL
+}
+
 // Cuántos puestos muestra el mini-leaderboard del crucero en la tarjeta de
 // /p/[zohoId]. A diferencia de la Competencia Tesla (top 10 POR ROL) aquí es un
 // solo ranking para todos los vendedores activos: la meta de 70 pts es la misma

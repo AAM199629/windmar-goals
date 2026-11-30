@@ -136,6 +136,12 @@ a propósito).
 **Meta:** **70 puntos totales, de los cuales al menos 50 deben ser personales.** Para
 clasificar (✓ en la tarjeta, CLASIFICADO en el leaderboard) hay que cumplir las dos cosas.
 
+**Cierre (automático, `CRUISE_CUTOFF` / `CRUISE_CARD_UNTIL` en `lib/config.ts`):**
+- **Hasta el 8 ene 2027** (hora de PR) se siguen recalculando las ventas con cierre en 2026 mientras se completan documentos. Cada sync guarda una copia final en KV (`goals:cruise:final` y `goals:cruise:leaderboard:final`, sin vencimiento).
+- **Desde el 9 ene** la tarjeta, el top 50, la posición y `/leaderboard` muestran esa copia congelada. La tarjeta dice "Resultados finales · corte 8 ene".
+- **Desde el 1 feb 2027** la tarjeta y su desglose desaparecen del perfil. Si llegan las reglas del crucero 2027 antes de esa fecha, hay que cambiar `CRUISE_START`/`CRUISE_END` y las metas.
+- Las graduaciones que suman puntos se cuentan dentro de la ventana del crucero (2026), no "el año actual".
+
 **Meta prorrateada para quien entró en 2026** (`cruiseGoalFor()` en `lib/config.ts`):
 - La "entrada" es la fecha de la **primera venta que firmó** (como trainee), aunque luego se
   cancelara. No es la fecha de graduación a consultor.

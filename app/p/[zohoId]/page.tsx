@@ -4,7 +4,7 @@ import PromotorDashboardClient from '@/components/PromotorDashboardClient'
 import { getMetrics, getCruiseRankings, getCruiseRanks, getComptesaRankings, getGerenteAccionistaRankings, getCLideresRankings } from '@/lib/kv'
 import { query } from '@/lib/redshift'
 import { COMPTESLA_CORTE, COMPTESLA_CORTE_NOTE, comptesaCardVisible } from '@/lib/comptesla-corte'
-import { GRAD_POINTS, CRUISE_TOP_N, COMPTESLA_MIN_VENTAS, GERENTEA_PRIMARY, GERENTEA_DEV_TARGET, GERENTEA_SALES_TARGET, CLIDERES_MIN_POINTS, CLIDERES_TOP_N, CLIDERES_PRIZES, isPromotor, GRAD_2027, ELITE_RULES, ELITE_PERKS, POINTS_2027_THRESHOLD } from '@/lib/config'
+import { GRAD_POINTS, CRUISE_TOP_N, COMPTESLA_MIN_VENTAS, GERENTEA_PRIMARY, GERENTEA_DEV_TARGET, GERENTEA_SALES_TARGET, CLIDERES_MIN_POINTS, CLIDERES_TOP_N, CLIDERES_PRIZES, isPromotor, cruiseCardVisible, cruiseFrozen, GRAD_2027, ELITE_RULES, ELITE_PERKS, POINTS_2027_THRESHOLD } from '@/lib/config'
 import type { EliteMetrics, GraduacionMetrics } from '@/lib/metrics'
 
 // ── Rules text generators (server-side, role-aware) ───────────────────────────
@@ -333,7 +333,12 @@ export default async function DashboardPage({
     ? ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(cruise.entryMonth.slice(5, 7)) - 1]
     : ''
   const cruiseGradPts = (cbd.consultor ?? 0) + (cbd.lider ?? 0) + (cbd.gerente ?? 0)
+  // Crucero 2026: congelado desde el día después de CRUISE_CUTOFF y fuera del
+  // perfil después de CRUISE_CARD_UNTIL.
+  const showCruise   = cruiseCardVisible()
+  const cruiseFinal  = cruiseFrozen()
   const cruiseSublabel = [
+    cruiseFinal ? 'Resultados finales · corte 8 ene' : null,
     cruiseProrated ? `Meta ajustada · entró en ${cruiseEntryName}` : null,
     cruiseGradPts > 0 ? `${cruiseGradPts.toFixed(1)} pts grad.` : null,
   ].filter(Boolean).join(' · ') || undefined
@@ -372,7 +377,7 @@ export default async function DashboardPage({
           progressIcon="🚗"
         />
 
-        {cruiseEligible && <GoalCard
+        {showCruise && cruiseEligible && <GoalCard
           title="CRUISE COMPETITION"
           current={cruise.total ?? 0}
           target={cruise.target}
@@ -453,8 +458,8 @@ export default async function DashboardPage({
           </dl>
         </div>
 
-        <div className="detail-card">
-          <h3>Crucero — Puntos</h3>
+        {showCruise && (<div className="detail-card">
+          <h3>Crucero — Puntos{cruiseFinal ? ' (final)' : ''}</h3>
           <dl>
             <dt>Solar</dt><dd>{(cbd.solar ?? 0).toFixed(1)}</dd>
             <dt>Roofing</dt><dd>{(cbd.roofing ?? 0).toFixed(1)}</dd>
@@ -592,7 +597,7 @@ export default async function DashboardPage({
               </>
             )}
           </div>
-        </div>
+        </div>)}
 
         {competenciaTesla && (
           <div className="detail-card">

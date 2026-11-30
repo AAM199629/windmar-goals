@@ -94,7 +94,8 @@ export default function LeaderboardClient() {
   const daysLeft   = Math.max(0, Math.ceil((endDate.getTime() - today.getTime()) / 86_400_000))
 
   const compStart  = new Date('2026-01-01T00:00:00')
-  const mElapsed   = Math.max(1, (today.getTime() - compStart.getTime()) / (30.44 * 86_400_000))
+  const paceUntil  = Math.min(today.getTime(), endDate.getTime() + 86_400_000)  // no pasa del cierre
+  const mElapsed   = Math.max(1, (paceUntil - compStart.getTime()) / (30.44 * 86_400_000))
   const onPace     = rows.filter(m => m.total > 0 && (m.total / mElapsed) >= 4.5).length
 
   return (

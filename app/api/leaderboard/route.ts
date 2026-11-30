@@ -3,8 +3,9 @@ import { unstable_cache } from 'next/cache'
 import { query } from '@/lib/redshift'
 import {
   CRUISE_START, CRUISE_END, CRUISE_TARGET, FIRST_SALE_SQL, cruiseGoalFor,
-  ASISTIDA_POINTS, GRADUATION_POINTS, ACTIVE_DEAL_SQL, ALLOWED_ROLES_SQL,
+  ASISTIDA_POINTS, GRADUATION_POINTS, ACTIVE_DEAL_SQL, ALLOWED_ROLES_SQL, cruiseFrozen,
 } from '@/lib/config'
+import { getCruiseLeaderboardFinal, setCruiseLeaderboardFinal } from '@/lib/kv'
 
 export interface LeaderboardRow {
   zohoId:         string
@@ -54,11 +55,12 @@ interface AsistidaRow {
   cnt:       string | number
 }
 
-function dateInCurrentYear(dateStr: string | null): boolean {
+// Graduación dentro de la ventana del crucero (no "el año actual": en enero 2027
+// se sigue cerrando el crucero 2026).
+function dateInCruise(dateStr: string | null): boolean {
   if (!dateStr) return false
-  const year = new Date().getFullYear()
   const d = dateStr.slice(0, 10)
-  return d >= `${year}-01-01` && d <= `${year}-12-31`
+  return d >= CRUISE_START && d <= CRUISE_END
 }
 
 const fetchLeaderboard = unstable_cache(
@@ -166,9 +168,9 @@ const fetchLeaderboard = unstable_cache(
 
       let consultor = 0, lider = 0, gerente = 0
       for (const tm of directReportsOf[m.member_id] ?? []) {
-        if (dateInCurrentYear(tm.consultor_start_date)) consultor += GRADUATION_POINTS.consultor
-        if (dateInCurrentYear(tm.lider_start_date))     lider     += GRADUATION_POINTS.lider
-        if (dateInCurrentYear(tm.gerente_start_date))   gerente   += GRADUATION_POINTS.gerente
+        if (dateInCruise(tm.consultor_start_date)) consultor += GRADUATION_POINTS.consultor
+        if (dateInCruise(tm.lider_start_date))     lider     += GRADUATION_POINTS.lider
+        if (dateInCruise(tm.gerente_start_date))   gerente   += GRADUATION_POINTS.gerente
       }
 
       const personal = solar + roofing + water + pps
@@ -194,9 +196,22 @@ const fetchLeaderboard = unstable_cache(
   { revalidate: 3600 },
 )
 
+// computedAt de la última copia final guardada por esta instancia (evita
+// reescribir KV en cada visita mientras el cache de 1h devuelve lo mismo).
+let lastSavedAt: string | null = null
+
 export async function GET() {
   try {
+    // Después del corte del crucero se sirve la foto final, no el cálculo en vivo.
+    if (cruiseFrozen()) {
+      const final = await getCruiseLeaderboardFinal<LeaderboardResponse>()
+      if (final) return NextResponse.json(final)
+    }
     const data = await fetchLeaderboard()
+    if (!cruiseFrozen() && data.computedAt !== lastSavedAt) {
+      await setCruiseLeaderboardFinal(data)
+      lastSavedAt = data.computedAt
+    }
     return NextResponse.json(data)
   } catch (e) {
     return NextResponse.json(
