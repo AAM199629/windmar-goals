@@ -72,6 +72,33 @@ export async function getCruiseRanks(): Promise<CruiseRanks | null> {
   return redis.get<CruiseRanks>(`${PREFIX}:cruise:ranks`)
 }
 
+// ── Crucero: copia final para el corte (CRUISE_CUTOFF) ─────────────────────────
+// Sin TTL a propósito: se reescribe en cada sync hasta el corte y después se
+// queda quieta. Es lo que se muestra del crucero desde el día después del corte.
+export interface CruiseFinal {
+  takenAt:   string
+  byMember:  Record<string, GoalsMetrics['cruise']>
+  rankings:  CruiseRankEntry[]
+  ranks:     CruiseRanks
+}
+
+export async function setCruiseFinal(f: CruiseFinal): Promise<void> {
+  await redis.set(`${PREFIX}:cruise:final`, f)
+}
+
+export async function getCruiseFinal(): Promise<CruiseFinal | null> {
+  return redis.get<CruiseFinal>(`${PREFIX}:cruise:final`)
+}
+
+// Respuesta completa de /api/leaderboard congelada al corte (sin TTL).
+export async function setCruiseLeaderboardFinal<T>(data: T): Promise<void> {
+  await redis.set(`${PREFIX}:cruise:leaderboard:final`, data)
+}
+
+export async function getCruiseLeaderboardFinal<T>(): Promise<T | null> {
+  return redis.get<T>(`${PREFIX}:cruise:leaderboard:final`)
+}
+
 // ── Competencia Tesla: top 10 por rol ──────────────────────────────────────────
 export interface ComptesaRankEntry { zohoId: string; name: string; points: number; ventas: number; epc?: number }
 export type ComptesaRankings = Record<string, ComptesaRankEntry[]>  // role → top 10

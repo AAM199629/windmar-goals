@@ -277,12 +277,14 @@ function calcCruisePts(counts: PipelineCounts): number {
   )
 }
 
+// Graduaciones que suman al crucero: las que caen dentro de la ventana del
+// crucero (no "el año actual": en enero 2027 se seguía cerrando el crucero 2026
+// y se habrían perdido todas las graduaciones de 2026).
 function calcGraduationPts(
   member: RepMember,
+  yearStart: string,
+  yearEnd: string,
 ): { consultor: number; lider: number; gerente: number } {
-  const year     = new Date().getFullYear()
-  const yearStart = `${year}-01-01`
-  const yearEnd   = `${year}-12-31`
   return {
     consultor: dateInRange(member.consultor_start_date, yearStart, yearEnd)
       ? GRADUATION_POINTS.consultor : 0,
@@ -349,7 +351,7 @@ export function buildMetrics(params: {
   }
 
   for (const tm of teamMembers) {
-    const grad = calcGraduationPts(tm)
+    const grad = calcGraduationPts(tm, cruiseStart, cruiseEnd)
     cruiseBreakdown.consultor += grad.consultor
     cruiseBreakdown.lider     += grad.lider
     cruiseBreakdown.gerente   += grad.gerente
