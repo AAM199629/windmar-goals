@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { query } from '@/lib/redshift'
 import { setMetrics, setMembersList, setCruiseRankings, setCruiseRanks, setComptesaRankings, setGerenteAccionistaRankings, setCLideresRankings, type CruiseRankEntry, type ComptesaRankings, type GerenteAccionistaRankEntry, type CLideresRankEntry } from '@/lib/kv'
 import { buildMetrics, type RepMember, type PipelineCounts } from '@/lib/metrics'
-import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TARGET, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, ALLOWED_ROLES_SQL, PROMOTOR_ROLES_SQL, promotorActiveSql } from '@/lib/config'
+import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, PROMOTOR_ROLES_SQL, promotorActiveSql } from '@/lib/config'
 import type { MemberEntry } from '@/lib/kv'
 
 function currentYYYYMM() {
@@ -170,6 +170,13 @@ async function runSync(month: string) {
         AND stm.member_id IS NOT NULL
       GROUP BY stm.member_id, LOWER(dp.pipeline)
     `, [CRUISE_START, CRUISE_END])
+
+    // ── 4b. Primera venta firmada de cada vendedor → prorratea la meta del crucero
+    const cruiseFirstSaleRows = await query<{ member_id: string; first_sale: string | null }>(FIRST_SALE_SQL)
+    const firstSaleOf: Record<string, string> = {}
+    for (const r of cruiseFirstSaleRows) {
+      if (r.member_id && r.first_sale) firstSaleOf[r.member_id] = String(r.first_sale).slice(0, 10)
+    }
 
     // ── 5. Asistida: count trainee (1st–4th) sales per mentor within Cruise period ─
     const asistidaRows = await query<AsistidaRow>(`
@@ -426,18 +433,24 @@ async function runSync(month: string) {
             weekStart:         monday,
             cruiseStart:       CRUISE_START,
             cruiseEnd:         CRUISE_END,
+            firstSaleDate:     firstSaleOf[member.member_id] ?? null,
           })
 
           await setMetrics(member.member_id, metrics)
-          // Crucero: participan TODOS los vendedores activos, sin filtro de rol
-          // ni lista, así que se empuja a cada miembro que se sincroniza bien.
-          cruiseRank.push({
-            zohoId:    member.member_id,
-            name:      member.full_name,
-            total:     metrics.cruise.total,
-            personal:  metrics.cruise.personal,
-            qualified: metrics.cruise.total >= CRUISE_TARGET,
-          })
+          // Crucero: participan todos los vendedores activos sin filtro de rol,
+          // EXCEPTO quien firmó su 1ª venta después de junio (cruiseGoalFor). Cada
+          // quien clasifica contra SU meta (prorrateada si entró en 2026), y la
+          // meta incluye el mínimo de puntos personales.
+          const c = metrics.cruise
+          if (c.eligible !== false) {
+            cruiseRank.push({
+              zohoId:    member.member_id,
+              name:      member.full_name,
+              total:     c.total,
+              personal:  c.personal,
+              qualified: c.total >= c.target && c.personal >= c.personalTarget,
+            })
+          }
           if (metrics.competenciaTesla) {
             comptesla.push({
               zohoId: member.member_id,
