@@ -175,6 +175,17 @@ clasificar (✓ en la tarjeta, CLASIFICADO en el leaderboard) hay que cumplir la
 Una **venta asistida** es la **1ª, 2ª, 3ª o 4ª venta de un trainee**. Los puntos van al
 **mentor**, que es el `sponsor_id` de ese trainee. Cualquier producto cuenta.
 
+Cómo se decide que es la 1ª–4ª venta (unión de dos criterios; basta con uno):
+1. El campo **Trainee Sales** de Zoho dice `1st`–`4th Sale` (`dim_staff.trainee_sales`), **o**
+2. el campo está vacío pero, contando **todo el historial** de ventas activas del vendedor en
+   orden de cierre, esta es su venta **1–4**, y cerró **antes** de su `consultor_start_date`
+   (o no tiene fecha de graduación).
+
+El 2 existe porque el campo se llena a mano y muchas veces queda vacío (ej. 105534, 1ª venta de
+Samuel Muniz → Merari Velazquez). Es una unión: nadie pierde asistidas que el campo ya le daba.
+Código: `TRAINEE_SALE_SQL` + `TRAINEE_ORDINAL_JOIN` en `lib/config.ts`. La Competencia Tesla
+no lo usa porque cerró con corte congelado.
+
 **Puntos por graduación de tu primera línea** (solo 1ª línea, solo graduaciones con fecha
 dentro del **año natural en curso**):
 
@@ -393,7 +404,7 @@ Total = pts de tus ventas + pts de las ventas de tus trainees
 ```
 
 **Venta de trainee** = 1ª–4ª venta de un trainee de tu **primera línea** (mismo criterio que la
-asistida del crucero: `dim_staff.trainee_sales IN ('1st Sale'…'4th Sale')`, y el mentor es el
+asistida del crucero: campo Trainee Sales **o** ordinal 1–4, ver 1.2; y el mentor es el
 `sponsor_id` del trainee).
 
 ⚠️ **Ojo, esta es la diferencia técnica con todo lo demás:** en el crucero y en Gerente Accionista
