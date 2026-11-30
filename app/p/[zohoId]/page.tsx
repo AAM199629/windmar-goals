@@ -4,7 +4,8 @@ import PromotorDashboardClient from '@/components/PromotorDashboardClient'
 import { getMetrics, getCruiseRankings, getCruiseRanks, getComptesaRankings, getGerenteAccionistaRankings, getCLideresRankings } from '@/lib/kv'
 import { query } from '@/lib/redshift'
 import { COMPTESLA_CORTE, COMPTESLA_CORTE_NOTE, comptesaCardVisible } from '@/lib/comptesla-corte'
-import { GRAD_POINTS, CRUISE_TOP_N, COMPTESLA_MIN_VENTAS, GERENTEA_PRIMARY, GERENTEA_DEV_TARGET, GERENTEA_SALES_TARGET, CLIDERES_MIN_POINTS, CLIDERES_TOP_N, CLIDERES_PRIZES, isPromotor } from '@/lib/config'
+import { GRAD_POINTS, CRUISE_TOP_N, COMPTESLA_MIN_VENTAS, GERENTEA_PRIMARY, GERENTEA_DEV_TARGET, GERENTEA_SALES_TARGET, CLIDERES_MIN_POINTS, CLIDERES_TOP_N, CLIDERES_PRIZES, isPromotor, GRAD_2027, ELITE_RULES, ELITE_PERKS, POINTS_2027_THRESHOLD } from '@/lib/config'
+import type { EliteMetrics, GraduacionMetrics } from '@/lib/metrics'
 
 // ── Rules text generators (server-side, role-aware) ───────────────────────────
 
@@ -48,6 +49,83 @@ Puntos por venta (${role}):
   • Roofing: ${pts['roofing']} pt
   • PPS/Anker: ${pts['pps']} pt
   • Agua: ${pts['water products']} pt`
+}
+
+// ── Plan de carrera 2027 ───────────────────────────────────────────────────────
+
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+function mesLabel(yyyymm: string): string {
+  const [y, m] = yyyymm.split('-')
+  return `${MESES[Number(m) - 1] ?? m} ${y}`
+}
+const fmtPts = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
+const ROL_LABEL: Record<string, string> = { consultor: 'Consultor', lider: 'Líder', gerente: 'Gerente' }
+const MONTO_2027 = `$${POINTS_2027_THRESHOLD.toLocaleString('en-US')}`
+
+function graduacion2027Rules(role: string, g: NonNullable<GraduacionMetrics['v2027']>): string {
+  const rule = GRAD_2027[role as 'lider' | 'gerente']
+  const lineas = rule.lines === 2 ? 'propios + 1ª y 2ª línea' : 'propios + 1ª línea'
+  const segunda = g.lines === 2 ? `\n  2ª línea:   ${fmtPts(g.secondLine)}` : ''
+  return `META MES CALENDARIO: ${rule.total} puntos
+(${lineas})
+Incluye mínimo ${rule.personal} puntos PERSONALES.
+
+Puntos por venta (cualquier producto):
+  • Venta de ${MONTO_2027} o más: 1 pt
+  • Roofing: 1 pt (siempre)
+  • Venta de menos de ${MONTO_2027}: ½ pt
+
+Tu progreso este mes:
+  Personales: ${fmtPts(g.personal)} / ${g.personalTarget}
+    (${g.ge10k} ventas de 1 pt · ${g.lt10k} ventas de ½ pt)
+  1ª línea:   ${fmtPts(g.firstLine)}${segunda}
+
+Mantenimiento: volver a calificar dentro de los
+últimos 3 meses calendario completos
+(gracia: 3 meses).`
+}
+
+function eliteRules(e: EliteMetrics): string {
+  const nombre = `${ROL_LABEL[e.tier]} Elite`
+  const head = e.maintenance
+    ? `YA ERES ${nombre.toUpperCase()} — para mantenerte:`
+    : `CÓMO LLEGAR A ${nombre.toUpperCase()}`
+  let req: string
+  if (e.tier === 'consultor') {
+    req = `En un mes calendario:
+  • ${ELITE_RULES.consultor.personalMonth} puntos PERSONALES`
+  } else {
+    const r = ELITE_RULES[e.tier]
+    req = `En los últimos 3 meses (${mesLabel(e.windowStart)} – ${mesLabel(e.windowEnd)}):
+  • ${r.personal3m} puntos PERSONALES (suma de los 3 meses)
+  • Desarrollar ${r.trainees} trainee${r.trainees > 1 ? 's' : ''} de tu 1ª línea
+    (su 1ª venta dentro de la ventana)
+  • Desarrollar ${r.consultores} consultor de tu 1ª línea
+    (graduado a consultor dentro de la ventana)`
+  }
+  const progreso = e.requisitos
+    .map(r => `  ${r.done ? '✅' : '⬜'} ${r.label}: ${fmtPts(r.current)} / ${r.target}`)
+    .join('\n')
+  const perks = ELITE_PERKS[e.tier].map(p => `  • ${p}`).join('\n')
+  return `${head}
+
+${req}
+
+Puntos por venta (cualquier producto):
+  • ${MONTO_2027} o más: 1 pt · Roofing: 1 pt
+  • Menos de ${MONTO_2027}: ½ pt
+
+Tu progreso:
+${progreso}
+
+LO QUE GANAS
+${perks}`
+}
+
+function eliteSublabel(e: EliteMetrics): string {
+  if (e.tier === 'consultor') return `${mesLabel(e.windowEnd)} · ${ELITE_RULES.consultor.personalMonth} pts personales`
+  const [p, t, c] = e.requisitos
+  return `Pers ${fmtPts(p.current)}/${p.target} · Trainees ${t.current}/${t.target} · Cons ${c.current}/${c.target}`
 }
 
 function competenciaTeslaRules(): string {
@@ -186,6 +264,9 @@ export default async function DashboardPage({
   const plinko     = metrics.plinko
   const ruleta     = metrics.ruleta
   const graduacion = metrics.graduacion
+  // Plan de carrera 2027: solo existe en snapshots sincronizados desde ELITE_START.
+  const elite = metrics.elite ?? null
+  const grad2027 = graduacion?.v2027 ?? null
   // Competencia Tesla: con el corte congelado se lee la foto (no KV), y pasado
   // COMPTESLA_CARD_UNTIL la tarjeta desaparece para todos.
   const teslaFrozen = COMPTESLA_CORTE?.rows.find(r => r.zohoId === zohoId) ?? null
@@ -858,7 +939,25 @@ export default async function DashboardPage({
             bgSize="cover"
             unit="pts"
             progressIcon="🎓"
-            rules={graduacionRules(graduacion.role, graduacion.target)}
+            rules={grad2027
+              ? graduacion2027Rules(graduacion.role, grad2027)
+              : graduacionRules(graduacion.role, graduacion.target)}
+          />
+        )}
+
+        {elite && (
+          <GoalCard
+            title={`${ROL_LABEL[elite.tier].toUpperCase()} ELITE`}
+            current={elite.tier === 'consultor' ? Number(elite.requisitos[0].current.toFixed(1)) : elite.cumplidos}
+            target={elite.tier === 'consultor' ? elite.requisitos[0].target : elite.total}
+            label={elite.tier === 'consultor'
+              ? `${elite.requisitos[0].target} pts personales`
+              : `${elite.total} requisitos${elite.maintenance ? ' · mantenimiento' : ''}`}
+            sublabel={eliteSublabel(elite)}
+            gradient="linear-gradient(155deg, #2a1a05 0%, #7a4c10 45%, #D9902F 100%)"
+            unit={elite.tier === 'consultor' ? 'pts' : undefined}
+            progressIcon="💎"
+            rules={eliteRules(elite)}
           />
         )}
 
@@ -922,7 +1021,50 @@ Tu progreso:
           </div>
         )}
 
-        {!teamBuilder && (
+        {!teamBuilder && grad2027 && (
+          <div className="detail-card">
+            <h3>Graduación — {graduacion.role}</h3>
+            <dl>
+              <dt>Ventas de 1 pt (≥ $10k o roofing)</dt>
+              <dd>{grad2027.ge10k}</dd>
+              <dt>Ventas de ½ pt (&lt; $10k)</dt>
+              <dd>{grad2027.lt10k}</dd>
+              <dt>Personales</dt>
+              <dd>{fmtPts(grad2027.personal)} / {grad2027.personalTarget} pts</dd>
+              <dt>1ª línea</dt>
+              <dd>{fmtPts(grad2027.firstLine)} pts</dd>
+              {grad2027.lines === 2 && (<><dt>2ª línea</dt><dd>{fmtPts(grad2027.secondLine)} pts</dd></>)}
+              <dt>Total</dt>
+              <dd className="highlight">{fmtPts(graduacion.current)} / {graduacion.target}</dd>
+            </dl>
+          </div>
+        )}
+
+        {elite && (
+          <div className="detail-card">
+            <h3>{ROL_LABEL[elite.tier]} Elite — Desglose</h3>
+            <dl>
+              {elite.personalByMonth.map(m => (
+                <Fragment key={m.month}>
+                  <dt>{mesLabel(m.month)}</dt>
+                  <dd>{fmtPts(m.points)} pts ({m.ge10k} de 1 pt · {m.lt10k} de ½ pt)</dd>
+                </Fragment>
+              ))}
+              {elite.tier !== 'consultor' && (
+                <>
+                  <dt>Trainees desarrollados</dt>
+                  <dd>{elite.trainees.length ? elite.trainees.map(t => `${t.name} (${t.date})`).join(', ') : '—'}</dd>
+                  <dt>Consultores desarrollados</dt>
+                  <dd>{elite.consultores.length ? elite.consultores.map(c => `${c.name} (${c.date})`).join(', ') : '—'}</dd>
+                </>
+              )}
+              <dt>Requisitos</dt>
+              <dd className="highlight">{elite.cumplidos} / {elite.total}</dd>
+            </dl>
+          </div>
+        )}
+
+        {!teamBuilder && !grad2027 && (
           <div className="detail-card">
             <h3>Graduación — {graduacion.role}</h3>
             {(() => {

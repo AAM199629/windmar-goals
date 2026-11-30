@@ -32,6 +32,9 @@ import {
   CLIDERES_POINTS,
   CLIDERES_MIN_POINTS,
   isCLideresParticipant,
+  GRAD_2027,
+  ELITE_RULES,
+  isEliteRole,
 } from './config'
 
 const TEAM_BUILDER_TARGET = 10
@@ -92,6 +95,52 @@ export interface GraduacionMetrics {
   role:      string
   breakdown: Record<string, number>
   month:     string
+  // Solo desde ELITE_START (reglas 2027): propios + 1ª (+ 2ª) línea, con mínimo
+  // de puntos personales. `breakdown` queda vacío en ese modo.
+  v2027?: {
+    personal:       number
+    personalTarget: number
+    firstLine:      number
+    secondLine:     number
+    lines:          1 | 2
+    ge10k:          number   // ventas personales ≥ $10k del mes (1 pt c/u)
+    lt10k:          number   // ventas personales < $10k del mes (½ pt c/u)
+    done:           boolean  // total ≥ meta Y personales ≥ mínimo
+  }
+}
+
+// ── Plan de carrera 2027 ──────────────────────────────────────────────────────
+
+// Lo que el sync calcula por vendedor para las reglas 2027 (null antes de ELITE_START).
+export interface Career2027Input {
+  windowMonths:     string[]   // YYYY-MM, del más viejo al mes en curso
+  personalByMonth:  Record<string, { ge10k: number; lt10k: number }>
+  firstLineMonth:   number     // puntos 2027 de la 1ª línea en el mes en curso
+  secondLineMonth:  number     // puntos 2027 de la 2ª línea en el mes en curso
+  traineesDeveloped:    Array<{ name: string; date: string }>  // 1ª venta en la ventana
+  consultoresDeveloped: Array<{ name: string; date: string }>  // consultor_start_date en la ventana
+}
+
+export interface EliteRequisito {
+  key:     'personal' | 'trainees' | 'consultores'
+  label:   string
+  current: number
+  target:  number
+  done:    boolean
+}
+
+export interface EliteMetrics {
+  tier:        'consultor' | 'lider' | 'gerente'
+  maintenance: boolean          // ya es Elite en Zoho → la tarjeta es "para mantenerte"
+  requisitos:  EliteRequisito[]
+  cumplidos:   number
+  total:       number
+  done:        boolean
+  windowStart: string           // YYYY-MM
+  windowEnd:   string           // YYYY-MM (mes en curso)
+  personalByMonth: Array<{ month: string; points: number; ge10k: number; lt10k: number }>
+  trainees:    Array<{ name: string; date: string }>
+  consultores: Array<{ name: string; date: string }>
 }
 
 export interface TeamBuilderMetrics {
@@ -187,6 +236,7 @@ export interface GoalsMetrics {
   competenciaTesla: CompetenciaTeslaMetrics | null
   gerenteAccionista: GerenteAccionistaMetrics | null
   competenciaLideres: CompetenciaLideresMetrics | null
+  elite?:      EliteMetrics | null
   updatedAt:   string
 }
 
@@ -267,12 +317,14 @@ export function buildMetrics(params: {
   cruiseEnd:          string
   // Fecha de la 1ª venta firmada (como trainee): prorratea la meta del crucero.
   firstSaleDate?:     string | null
+  // Reglas 2027 (Graduación nueva + Elite). null/ausente = todavía no aplica.
+  career2027?:        Career2027Input | null
 }): GoalsMetrics {
   const {
     member, teslaCounts, teamCounts, cruiseCounts, teamMembers, directLineMembers,
     asistidaCount, monthlyCount, weeklyPipelines, monthlyPipelines, teslaCompCounts,
     lideresCounts, lideresTraineeCounts,
-    currentMonth, weekStart, cruiseStart, cruiseEnd, firstSaleDate,
+    currentMonth, weekStart, cruiseStart, cruiseEnd, firstSaleDate, career2027,
   } = params
 
   const role = normalizeRole(member.sales_role)
@@ -344,6 +396,73 @@ export function buildMetrics(params: {
     role:      targetRole,  // shows the level they're working toward
     breakdown: gradBreakdown,
     month:     currentMonth,
+  }
+
+  // ── Reglas 2027: Graduación nueva + rangos Elite ────────────────────────────
+  let elite: EliteMetrics | null = null
+  if (career2027) {
+    const pm = career2027.personalByMonth[currentMonth] ?? { ge10k: 0, lt10k: 0 }
+    const personalMonth = pm.ge10k + pm.lt10k * 0.5
+
+    // Graduación (Consultor → Líder, Líder → Gerente). Trainee → Consultor no
+    // aplica: los trainees no tienen dashboard.
+    if (targetRole === 'lider' || targetRole === 'gerente') {
+      const rule       = GRAD_2027[targetRole]
+      const firstLine  = career2027.firstLineMonth
+      const secondLine = rule.lines === 2 ? career2027.secondLineMonth : 0
+      const total      = personalMonth + firstLine + secondLine
+      graduacion.current   = total
+      graduacion.target    = rule.total
+      graduacion.breakdown = {}
+      graduacion.v2027 = {
+        personal:       personalMonth,
+        personalTarget: rule.personal,
+        firstLine,
+        secondLine,
+        lines:          rule.lines,
+        ge10k:          pm.ge10k,
+        lt10k:          pm.lt10k,
+        done:           total >= rule.total && personalMonth >= rule.personal,
+      }
+    }
+
+    // Elite: el rango Elite del rango actual.
+    if (role === 'consultor' || role === 'lider' || role === 'gerente') {
+      const months = career2027.windowMonths
+      const personalByMonth = months.map(m => {
+        const c = career2027.personalByMonth[m] ?? { ge10k: 0, lt10k: 0 }
+        return { month: m, points: c.ge10k + c.lt10k * 0.5, ge10k: c.ge10k, lt10k: c.lt10k }
+      })
+      const requisitos: EliteRequisito[] = []
+      if (role === 'consultor') {
+        const t = ELITE_RULES.consultor.personalMonth
+        requisitos.push({ key: 'personal', label: 'Puntos personales del mes', current: personalMonth, target: t, done: personalMonth >= t })
+      } else {
+        const r = ELITE_RULES[role]
+        const personal3m = personalByMonth.reduce((a, x) => a + x.points, 0)
+        const nT = career2027.traineesDeveloped.length
+        const nC = career2027.consultoresDeveloped.length
+        requisitos.push(
+          { key: 'personal',    label: 'Puntos personales (3 meses)', current: personal3m, target: r.personal3m,  done: personal3m >= r.personal3m },
+          { key: 'trainees',    label: 'Trainees desarrollados',      current: nT,         target: r.trainees,    done: nT >= r.trainees },
+          { key: 'consultores', label: 'Consultores desarrollados',   current: nC,         target: r.consultores, done: nC >= r.consultores },
+        )
+      }
+      const cumplidos = requisitos.filter(r => r.done).length
+      elite = {
+        tier:        role,
+        maintenance: isEliteRole(member.sales_role),
+        requisitos,
+        cumplidos,
+        total:       requisitos.length,
+        done:        cumplidos === requisitos.length,
+        windowStart: months[0] ?? currentMonth,
+        windowEnd:   currentMonth,
+        personalByMonth,
+        trainees:    career2027.traineesDeveloped,
+        consultores: career2027.consultoresDeveloped,
+      }
+    }
   }
 
   // ── Team Builder (gerentes only) ────────────────────────────────────────────
@@ -494,6 +613,7 @@ export function buildMetrics(params: {
     competenciaTesla,
     gerenteAccionista,
     competenciaLideres,
+    elite,
     updatedAt: new Date().toISOString(),
   }
 }
