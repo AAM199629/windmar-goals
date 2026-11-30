@@ -529,6 +529,8 @@ Es decir: **de consultor hacia arriba, el roofing vale la mitad.**
 
 ### 5.5 TEAM BUILDER
 
+> **Se elimina con el plan de carrera 2027:** desde el 1 ene 2027 (`ELITE_START`) la tarjeta y su desglose ya no se muestran. El cálculo se queda porque la página lo usa para saber quién es gerente.
+
 **Quién:** **solo gerentes.**
 **Meta: 10 puntos.**
 **Ventana: ninguna** — es una foto de **cómo está tu primera línea hoy**, no de lo que
@@ -560,7 +562,7 @@ Se activa solo el **1 ene 2027** (`ELITE_START`; para probar antes: `ELITE_START
 - **Consultor desarrollado** = alguien de tu 1ª línea con `consultor_start_date` dentro de la ventana.
 - **1ª y 2ª línea** se arman con la genealogía completa por `sponsor_id`, trainees incluidos. Las ventas de un trainee le suman a la línea de su sponsor; no se suman otra vez como asistidas.
 - Si el `sales_role` ya contiene "Elite", la tarjeta pasa a modo **mantenimiento**. Cualquier rol con "elite" entra al dashboard (`ALLOWED_ROLES_SQL`).
-- **Gerentes:** siguen viendo Team Builder, porque no hay graduación por encima de Gerente.
+- **Gerentes:** no tienen tarjeta de Graduación, porque no hay rango por encima de Gerente. Team Builder se elimina en 2027.
 - **Trainee → Consultor** (4 pts netos de por vida) no tiene tarjeta, porque los trainees no tienen dashboard.
 
 ---
