@@ -115,6 +115,16 @@
   color: var(--gray);
 }
 
+.stamp-stale {
+  background: rgba(232, 128, 26, 0.12);
+  border-bottom-color: rgba(232, 128, 26, 0.35);
+  color: var(--navy, #0a1a4a);
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-size: 0.8rem;
+}
+.stamp-stale .stamp-dot { background: #d9480f; }
+
 .stamp-dot {
   width: 6px;
   height: 6px;

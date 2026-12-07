@@ -4,6 +4,7 @@ import { setMetrics, setMembersList, setCruiseRankings, setCruiseRanks, setCruis
 import { buildMetrics, type GoalsMetrics, type RepMember, type PipelineCounts, type Career2027Input } from '@/lib/metrics'
 import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, cruiseFrozen, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027 } from '@/lib/config'
 import type { MemberEntry } from '@/lib/kv'
+import { checkEtlHealth } from '@/lib/etl-health'
 
 function currentYYYYMM() {
   const d = new Date()
@@ -104,6 +105,10 @@ function buildTeamMap(
 async function runSync(month: string) {
     const { first, last } = monthRange(month)
     const { monday, sunday } = currentWeekRange()
+
+    // ── 0. ¿Está al día la carga de deals de Redshift? Guarda el estado para la
+    // tarjeta y avisa por Teams si se atrasó (ver lib/etl-health.ts). Nunca falla.
+    const etl = await checkEtlHealth()
 
     // ── 1. All active team members with hierarchy + graduation dates ───────────
     const members = await query<RepMember>(`
@@ -681,6 +686,7 @@ async function runSync(month: string) {
     succeeded,
     failed,
     errors:    results.filter(r => !r.ok),
+    etl,
     updatedAt: new Date().toISOString(),
   }
 }

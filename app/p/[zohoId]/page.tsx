@@ -3,6 +3,7 @@ import GoalCard from '@/components/GoalCard'
 import PromotorDashboardClient from '@/components/PromotorDashboardClient'
 import { getMetrics, getCruiseRankings, getCruiseRanks, getComptesaRankings, getGerenteAccionistaRankings, getCLideresRankings } from '@/lib/kv'
 import { query } from '@/lib/redshift'
+import { getEtlStatus } from '@/lib/etl-health'
 import { COMPTESLA_CORTE, COMPTESLA_CORTE_NOTE, comptesaCardVisible } from '@/lib/comptesla-corte'
 import { GRAD_POINTS, CRUISE_TOP_N, COMPTESLA_MIN_VENTAS, GERENTEA_PRIMARY, GERENTEA_DEV_TARGET, GERENTEA_SALES_TARGET, CLIDERES_MIN_POINTS, CLIDERES_TOP_N, CLIDERES_PRIZES, isPromotor, cruiseCardVisible, cruiseFrozen, isElitePeriod, todayPR, GRAD_2027, ELITE_RULES, ELITE_PERKS, POINTS_2027_THRESHOLD } from '@/lib/config'
 import type { EliteMetrics, GraduacionMetrics } from '@/lib/metrics'
@@ -324,6 +325,16 @@ export default async function DashboardPage({
     day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
   })
 
+  // Si la carga Zoho → Redshift está atrasada, la hora del sync engaña: el sync
+  // corrió, pero con datos viejos. Se avisa con la hora real de las ventas.
+  const etl = await getEtlStatus()
+  const etlStamp = etl?.stale && etl.lastRun
+    ? new Date(etl.lastRun).toLocaleString('es-PR', {
+        timeZone: 'America/Puerto_Rico',
+        day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+      })
+    : null
+
   const cbd = cruise.breakdown ?? {} as any
   // Meta prorrateada: quien firmó su 1ª venta en 2026 tiene meta proporcional a
   // los meses que le quedaban; quien entró después de junio no participa.
@@ -365,6 +376,12 @@ export default async function DashboardPage({
         <span className="stamp-dot" />
         Datos al {stamp} · se actualizan cada hora
       </div>
+      {etlStamp && (
+        <div className="dashboard-stamp stamp-stale" role="status">
+          <span className="stamp-dot" />
+          Atraso en Zoho: ventas y cambios de estado al {etlStamp}. Lo entrado después todavía no se refleja; no se han perdido puntos.
+        </div>
+      )}
 
       {/* Cards grid — main goals */}
       <div className="section-eyebrow">01 — Progreso de Metas</div>
