@@ -103,7 +103,18 @@ export function cruiseCardVisible(now = new Date()): boolean {
 // para todo el mundo, así que dividir por rol no aplica.
 export const CRUISE_TOP_N = 50
 
-// Deals excluidos de TODA métrica de competencia: cancelados + en hold.
+// Deals de prueba que quedaron activos en Zoho a nombre de vendedores reales y
+// les sumaban puntos. Redshift no se entera si los borran en Zoho, así que se
+// excluyen a mano. Decidido por Angel el 2026-12-07 (solo estos dos; los demás
+// "test" están a nombre de cuentas internas que no compiten).
+// IDs numéricos fijos → interpolarlos en SQL es seguro.
+export const EXCLUDED_DEAL_IDS = [
+  '4258103003262401235', // 100571 PRUEB PRUEBA Cash → Jonathan Torres Fernandez
+  '4258103002636126083', // 81573 Juan Salas Test Cash → Gustavo Jose Bernard Rivera
+]
+
+// Deals excluidos de TODA métrica de competencia: cancelados + en hold +
+// EXCLUDED_DEAL_IDS.
 // on_hold_status vive en dwh.dim_status_reason (alias `dsr` en todas las queries);
 // es NULL para deals activos y cualquier valor no-nulo es un estado "On Hold - ...".
 // Constante estática (no input de usuario) → interpolarla en SQL es seguro.
@@ -111,7 +122,8 @@ export const CRUISE_TOP_N = 50
 // un `dsr` en el scope exterior (ver TRAINEE_ORDINAL_JOIN).
 export const activeDealSql = (dsr = 'dsr') =>
   `${dsr}.stage <> 'Cancelled' ` +
-  `AND (${dsr}.on_hold_status IS NULL OR TRIM(${dsr}.on_hold_status) = '')`
+  `AND (${dsr}.on_hold_status IS NULL OR TRIM(${dsr}.on_hold_status) = '') ` +
+  `AND ${dsr}.zoho_deal_id NOT IN (${EXCLUDED_DEAL_IDS.map(id => `'${id}'`).join(', ')})`
 
 export const ACTIVE_DEAL_SQL = activeDealSql()
 
