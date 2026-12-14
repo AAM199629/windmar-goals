@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { query } from '@/lib/redshift'
 import { setMetrics, setMembersList, setCruiseRankings, setCruiseRanks, setCruiseFinal, getCruiseFinal, setComptesaRankings, setGerenteAccionistaRankings, setCLideresRankings, type CruiseRankEntry, type ComptesaRankings, type GerenteAccionistaRankEntry, type CLideresRankEntry } from '@/lib/kv'
 import { buildMetrics, type GoalsMetrics, type RepMember, type PipelineCounts, type Career2027Input } from '@/lib/metrics'
-import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, cruiseFrozen, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027 } from '@/lib/config'
+import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, cruiseFrozen, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027, applyCruiseManualSales } from '@/lib/config'
 import type { MemberEntry } from '@/lib/kv'
 import { checkEtlHealth } from '@/lib/etl-health'
 
@@ -488,7 +488,7 @@ async function runSync(month: string) {
     // ── 9. Build lookup maps ──────────────────────────────────────────────────
     const teslaPipelineMap    = toPipelineMap(personalTeslaRows)
     const teamPipelineMap     = buildTeamMap(teslaPipelineMap, sponsorOf)
-    const cruisePipelineMap   = toPipelineMap(personalCruiseRows)
+    const cruisePipelineMap   = applyCruiseManualSales(toPipelineMap(personalCruiseRows))
     const weeklyPipelineMap   = toPipelineMap(weeklyPipelineRows)
     const monthlyPipelineMap  = toPipelineMap(monthlyPipelineRows)
     const lideresMap          = toPipelineMap(lideresRows)

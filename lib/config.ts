@@ -113,6 +113,25 @@ export const EXCLUDED_DEAL_IDS = [
   '4258103002636126083', // 81573 Juan Salas Test Cash → Gustavo Jose Bernard Rivera
 ]
 
+// Ventas que se suman A MANO al crucero (solo al crucero, ninguna otra métrica).
+// Caso típico: cliente que había cancelado y volvió a firmar; Zoho no le cambia
+// el closing date para que no cuente en dos meses seguidos, así que la venta no
+// aparece en 2026. Cada entrada = 1 deal más en ese pipeline (puntos según
+// CRUISE_POINTS: solar/roofing 1, agua/PPS ½). Pipeline en minúscula.
+export const CRUISE_MANUAL_SALES: { memberId: string; pipeline: string; note: string }[] = [
+  // Decidido por Angel el 2026-12-14: cliente viejo que había cancelado.
+  { memberId: '4258103001348331150', pipeline: 'residential solar', note: 'Carlos Enrique Ortiz De Hostos — cliente re-firmado' },
+]
+
+// Suma CRUISE_MANUAL_SALES a un mapa member_id → pipeline → conteo (lo muta).
+export function applyCruiseManualSales(map: Record<string, Record<string, number>>) {
+  for (const s of CRUISE_MANUAL_SALES) {
+    const m = (map[s.memberId] ??= {})
+    m[s.pipeline] = (m[s.pipeline] ?? 0) + 1
+  }
+  return map
+}
+
 // Deals excluidos de TODA métrica de competencia: cancelados + en hold +
 // EXCLUDED_DEAL_IDS.
 // on_hold_status vive en dwh.dim_status_reason (alias `dsr` en todas las queries);

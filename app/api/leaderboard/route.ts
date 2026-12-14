@@ -3,6 +3,7 @@ import { unstable_cache } from 'next/cache'
 import { query } from '@/lib/redshift'
 import {
   CRUISE_START, CRUISE_END, CRUISE_TARGET, FIRST_SALE_SQL, cruiseGoalFor,
+  applyCruiseManualSales,
   ASISTIDA_POINTS, GRADUATION_POINTS, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, cruiseFrozen,
 } from '@/lib/config'
 import { getCruiseLeaderboardFinal, setCruiseLeaderboardFinal } from '@/lib/kv'
@@ -139,6 +140,7 @@ const fetchLeaderboard = unstable_cache(
       if (!pipelineMap[r.member_id]) pipelineMap[r.member_id] = {}
       pipelineMap[r.member_id][p] = (pipelineMap[r.member_id][p] ?? 0) + Number(r.cnt)
     }
+    applyCruiseManualSales(pipelineMap)
 
     const asistidaMap: Record<string, number> = {}
     for (const r of asistidaDealRows) {
