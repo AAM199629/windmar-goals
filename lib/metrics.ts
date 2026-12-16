@@ -1,6 +1,7 @@
 import {
   CRUISE_POINTS,
   GRADUATION_POINTS,
+  cruiseManualGradPts,
   TESLA_TARGET,
   TESLA_PIPELINES,
   cruiseGoalFor,
@@ -356,6 +357,10 @@ export function buildMetrics(params: {
     cruiseBreakdown.lider     += grad.lider
     cruiseBreakdown.gerente   += grad.gerente
   }
+  const manualGrad = cruiseManualGradPts(member.member_id, new Set(teamMembers.map(t => t.member_id)))
+  cruiseBreakdown.consultor += manualGrad.consultor
+  cruiseBreakdown.lider     += manualGrad.lider
+  cruiseBreakdown.gerente   += manualGrad.gerente
 
   const cruiseGoal = cruiseGoalFor(firstSaleDate)
 
