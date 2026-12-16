@@ -656,3 +656,24 @@ export function productOf(pipeline: string | null | undefined): ProductKey | nul
 
 // Cuántos puestos muestran los rankings de Top Vendedores y Product Champions.
 export const PREMIOS_TOP_N = 10
+
+// ── Región Mayagüez 2027 (dashboard de TV en /region-mayaguez) ─────────────────
+// En Zoho no hay campo de región para vendedores: la región = estos gerentes y
+// sus equipos (bajando por sponsor_id). Si al bajar el árbol se llega a otro
+// gerente de la lista, ahí empieza SU grupo (Joel cuelga de Nogueras pero tiene
+// grupo propio). Decidido por Angel el 2026-12-14. Para cambiar la región, editar
+// esta lista.
+export const REGION_MAYAGUEZ_GERENTES: string[] = [
+  '4258103000000711110', // Joshua Miguel Lopez Morales
+  '4258103000000711119', // Luis Angel Torres Velazquez
+  '4258103000003350209', // Raul Deya
+  '4258103000046246223', // Joel Enrique Muniz Aybar
+  '4258103000003350206', // Jose Luis Nogueras
+]
+// Meta de la región en puntos (regla 2027: 1 pt ≥ $10k o roofing, ½ pt < $10k).
+// Se reparte por equipo según sus vendedores activos (Consultor en adelante),
+// recalculado en cada actualización.
+export const REGION_MAYAGUEZ_META  = 1700
+// Para probar con otra ventana (p. ej. 2026): REGION_MAYAGUEZ_START_DATE=2026-01-01
+export const REGION_MAYAGUEZ_START = process.env.REGION_MAYAGUEZ_START_DATE ?? '2027-01-01'
+export const REGION_MAYAGUEZ_END   = process.env.REGION_MAYAGUEZ_END_DATE   ?? '2027-12-31'
