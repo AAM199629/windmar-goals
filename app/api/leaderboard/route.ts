@@ -3,7 +3,7 @@ import { unstable_cache } from 'next/cache'
 import { query } from '@/lib/redshift'
 import {
   CRUISE_START, CRUISE_END, CRUISE_TARGET, FIRST_SALE_SQL, cruiseGoalFor,
-  applyCruiseManualSales,
+  applyCruiseManualSales, cruiseManualGradPts,
   ASISTIDA_POINTS, GRADUATION_POINTS, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, cruiseFrozen,
 } from '@/lib/config'
 import { getCruiseLeaderboardFinal, setCruiseLeaderboardFinal } from '@/lib/kv'
@@ -175,6 +175,10 @@ const fetchLeaderboard = unstable_cache(
         if (dateInCruise(tm.lider_start_date))     lider     += GRADUATION_POINTS.lider
         if (dateInCruise(tm.gerente_start_date))   gerente   += GRADUATION_POINTS.gerente
       }
+      const manualGrad = cruiseManualGradPts(m.member_id, new Set((directReportsOf[m.member_id] ?? []).map(t => t.member_id)))
+      consultor += manualGrad.consultor
+      lider     += manualGrad.lider
+      gerente   += manualGrad.gerente
 
       const personal = solar + roofing + water + pps
       const total    = personal + asistida + consultor + lider + gerente

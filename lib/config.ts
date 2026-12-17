@@ -132,6 +132,27 @@ export function applyCruiseManualSales(map: Record<string, Record<string, number
   return map
 }
 
+// Graduaciones que se suman A MANO al crucero del sponsor. El cálculo normal solo
+// mira la primera línea ACTIVA (y con rol permitido); un graduado que después se
+// inactivó no le suma al que lo graduó. Se agregan aquí caso a caso. Si el
+// graduado vuelve a aparecer en el conteo normal, no se suma dos veces.
+export const CRUISE_MANUAL_GRADUATIONS: {
+  sponsorId: string; graduateId: string; level: 'consultor' | 'lider' | 'gerente'; note: string
+}[] = [
+  // Decidido por Angel el 2026-12-16: Raul graduó a Consultor el 2026-06-02 y hoy está inactivo.
+  { sponsorId: '4258103000191414267', graduateId: '4258103003222060888', level: 'consultor', note: 'Valerie Fonseca Rios ← Raul Martinez Santos' },
+]
+
+// Puntos de graduación manuales de un sponsor; `countedIds` = primera línea que
+// ya sumó por el cálculo normal (para no duplicar).
+export function cruiseManualGradPts(sponsorId: string, countedIds: Set<string>) {
+  const pts = { consultor: 0, lider: 0, gerente: 0 }
+  for (const g of CRUISE_MANUAL_GRADUATIONS) {
+    if (g.sponsorId === sponsorId && !countedIds.has(g.graduateId)) pts[g.level] += GRADUATION_POINTS[g.level]
+  }
+  return pts
+}
+
 // Deals excluidos de TODA métrica de competencia: cancelados + en hold +
 // EXCLUDED_DEAL_IDS.
 // on_hold_status vive en dwh.dim_status_reason (alias `dsr` en todas las queries);
@@ -162,8 +183,9 @@ export const ACTIVE_DEAL_SQL = activeDealSql()
 // 2026 es la 2ª, no la 1ª.
 //
 // La guardia `consultor_start_date` es la que evita contarle a un veterano sus
-// primeras 4 ventas: solo cuenta si la venta cerró ANTES de que graduara a
-// Consultor. No se filtra por `sales_role = 'Trainee'` actual porque el rol es
+// primeras 4 ventas: solo cuenta si la venta cerró ANTES o EL MISMO DÍA en que
+// graduó a Consultor (la venta que lo gradúa suele cerrar ese día — p. ej. Raul
+// Martinez Santos, 3ª y 4ª el 2026-06-02 = su consultor_start_date). No se filtra por `sales_role = 'Trainee'` actual porque el rol es
 // estado presente — quien ya graduó perdería asistidas que hizo siendo trainee.
 //
 // La Competencia Tesla NO lo usa: ya cerró con corte congelado (comptesla-corte).
@@ -192,7 +214,7 @@ export const TRAINEE_SALE_SQL = `(
       AND (
         stm_trainee.consultor_start_date IS NULL
         OR stm_trainee.consultor_start_date = ''
-        OR fd.closing_date < LEFT(stm_trainee.consultor_start_date, 10)::date
+        OR fd.closing_date <= LEFT(stm_trainee.consultor_start_date, 10)::date
       )
     )
   )`
