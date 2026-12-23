@@ -167,6 +167,55 @@ export const activeDealSql = (dsr = 'dsr') =>
 
 export const ACTIVE_DEAL_SQL = activeDealSql()
 
+// ── Career Installs Bonus (comunicado 21 jul 2025) ─────────────────────────────
+// Instalaciones de VENTAS PERSONALES de toda la carrera (decisión de Angel,
+// 2026-12-22: ventana = carrera completa; recontar por deals, no el campo Zoho
+// windmar_pro_instalaciones). Cuentan: batería Tesla sola, solar de 8+ placas
+// (con o sin batería) y roofing. NO cuentan Water ni Anker (pps).
+//
+// No hay columna de cantidad de placas: fd.system_size_kw1 viene en VATIOS y las
+// placas son de ~410 W (8 placas = 3,280 W; 8 × 415 = 3,320 W). Umbral 3,200 W
+// para aceptar placas de 400–415 W y dejar fuera los sistemas de 4–7 placas
+// (1,640 / 2,050 / 2,460 / 2,870 W).
+export const CAREER_INSTALL_SOLAR_MIN_W = 3200
+
+// Clasifica el deal (alias fd/dp). '' = no cuenta. Constantes estáticas → seguro.
+export const CAREER_INSTALL_CATEGORY_SQL = `
+  CASE
+    WHEN LOWER(dp.pipeline) = 'roofing' THEN 'roofing'
+    WHEN LOWER(dp.pipeline) LIKE '%solar%'
+         AND COALESCE(fd.system_size_kw1, 0) >= ${CAREER_INSTALL_SOLAR_MIN_W} THEN 'solar'
+    WHEN LOWER(dp.pipeline) LIKE '%solar%'
+         AND COALESCE(fd.system_size_kw1, 0) = 0
+         AND COALESCE(fd.battery_qty, 0) > 0
+         AND LOWER(fd.battery_type) LIKE '%tesla%' THEN 'tesla'
+    ELSE ''
+  END`
+
+export interface CareerInstallLevel {
+  n:           number
+  name:        string
+  prize:       string
+  gerenteOnly: boolean
+}
+
+export const CAREER_INSTALL_LEVELS: CareerInstallLevel[] = [
+  { n: 25,  name: 'Vendedor Bronce',         prize: 'Viaje → $5,000',          gerenteOnly: false },
+  { n: 50,  name: 'Vendedor Plata',          prize: 'Viaje → $10,000',         gerenteOnly: false },
+  { n: 75,  name: 'Vendedor Oro',            prize: 'Viaje → $15,000',         gerenteOnly: false },
+  { n: 100, name: 'Vendedor Diamante',       prize: '$250 semanales',          gerenteOnly: false },
+  { n: 200, name: 'Líder/Gerente Platino',   prize: '$500 semanales',          gerenteOnly: false },
+  { n: 300, name: 'Gerente Diamante Elite',  prize: 'Tesla Model Y',           gerenteOnly: true  },
+  { n: 400, name: 'Gerente Platino Elite',   prize: '$1,000 semanales',        gerenteOnly: true  },
+  { n: 500, name: 'Gerente Titanium',        prize: 'Cybertruck o Tesla Model X', gerenteOnly: true },
+]
+
+// Diamante Elite / Platino Elite / Titanium son únicamente para gerentes.
+export function careerInstallLevelsFor(role: string | null | undefined): CareerInstallLevel[] {
+  const isGerente = normalizeRole(role) === 'gerente'
+  return CAREER_INSTALL_LEVELS.filter(l => isGerente || !l.gerenteOnly)
+}
+
 // ── Venta asistida: qué cuenta como "1ª–4ª venta de un trainee" ────────────────
 // El criterio original era solo `dim_staff.trainee_sales IN ('1st Sale'…'4th Sale')`,
 // un campo que se llena A MANO en Zoho. Muchas veces queda vacío aunque la venta sí

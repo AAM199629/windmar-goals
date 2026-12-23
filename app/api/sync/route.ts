@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { query } from '@/lib/redshift'
 import { setMetrics, setMembersList, setCruiseRankings, setCruiseRanks, setCruiseFinal, getCruiseFinal, setComptesaRankings, setGerenteAccionistaRankings, setCLideresRankings, type CruiseRankEntry, type ComptesaRankings, type GerenteAccionistaRankEntry, type CLideresRankEntry } from '@/lib/kv'
-import { buildMetrics, type GoalsMetrics, type RepMember, type PipelineCounts, type Career2027Input } from '@/lib/metrics'
-import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, cruiseFrozen, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027, applyCruiseManualSales } from '@/lib/config'
+import { buildMetrics, type GoalsMetrics, type RepMember, type PipelineCounts, type Career2027Input, type CareerInstallCounts } from '@/lib/metrics'
+import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, cruiseFrozen, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027, applyCruiseManualSales, CAREER_INSTALL_CATEGORY_SQL } from '@/lib/config'
 import type { MemberEntry } from '@/lib/kv'
 import { checkEtlHealth } from '@/lib/etl-health'
 
@@ -393,6 +393,39 @@ async function runSync(month: string) {
       teslaCompMap[r.mentor_id] = e
     }
 
+    // ── 8b-2. Career Installs Bonus: instalaciones personales de toda la carrera ─
+    // Instalado = installation_completion_date (o date_deal_in_service si falta),
+    // ya ocurrido. Producto según CAREER_INSTALL_CATEGORY_SQL (solar 8+ placas,
+    // roofing, Tesla sola; sin Water ni Anker). Un deal cuenta una vez.
+    const careerInstallRows = await query<{ member_id: string; cat: string; cnt: string | number }>(`
+      SELECT stm.member_id, d.cat, COUNT(DISTINCT d.zoho_deal_id) AS cnt
+      FROM (
+        SELECT fd.zoho_deal_id, ds.sales_rep, ${CAREER_INSTALL_CATEGORY_SQL} AS cat
+        FROM dwh.fact_deals fd
+        JOIN dwh.dim_profiles dp
+          ON dp.id_profile = fd.id_profile
+        JOIN dwh.dim_timeline dt
+          ON dt.id_timeline = fd.id_timeline AND dt.is_current = true
+        JOIN dwh.dim_status_reason dsr
+          ON dsr.id_status_reason = fd.id_status_reason AND dsr.is_current = true
+        JOIN dwh.dim_staff ds
+          ON ds.id_staff = fd.id_staff AND ds.is_current = true
+        WHERE ${ACTIVE_DEAL_SQL}
+          AND COALESCE(dt.installation_completion_date, dt.date_deal_in_service) <= GETDATE()
+      ) d
+      JOIN dw_zoho.dim_sales_team_member stm
+        ON stm.member_id = d.sales_rep
+      WHERE d.cat <> ''
+      GROUP BY stm.member_id, d.cat
+    `)
+    const careerInstallMap: Record<string, CareerInstallCounts> = {}
+    for (const r of careerInstallRows) {
+      if (!r.member_id) continue
+      const e = careerInstallMap[r.member_id] ?? { solar: 0, roofing: 0, tesla: 0 }
+      if (r.cat === 'solar' || r.cat === 'roofing' || r.cat === 'tesla') e[r.cat] = Number(r.cnt) || 0
+      careerInstallMap[r.member_id] = e
+    }
+
     // ── 8c. Plan de carrera 2027 (Graduación nueva + Elite) ──────────────────
     // Solo desde ELITE_START. Puntos 2027 = 1 por venta ≥ $10k (o roofing), ½ por
     // venta menor, en cualquier pipeline de venta. Se agrupa por vendedor (ds.sales_rep, ver
@@ -550,6 +583,7 @@ async function runSync(month: string) {
             cruiseEnd:         CRUISE_END,
             firstSaleDate:     firstSaleOf[member.member_id] ?? null,
             career2027:        career2027Of[member.member_id] ?? null,
+            careerInstalls:    careerInstallMap[member.member_id] ?? null,
           })
 
           const frozen = frozenCruise?.byMember[member.member_id]
