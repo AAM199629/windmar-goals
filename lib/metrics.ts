@@ -35,6 +35,8 @@ import {
   GRAD_2027,
   ELITE_RULES,
   isEliteRole,
+  careerInstallLevelsFor,
+  type CareerInstallLevel,
 } from './config'
 
 const TEAM_BUILDER_TARGET = 10
@@ -202,6 +204,37 @@ export interface CompetenciaLideresMetrics {
   cutoff:           string
 }
 
+// Career Installs Bonus: instalaciones personales de toda la carrera.
+export interface CareerInstallCounts {
+  solar:   number
+  roofing: number
+  tesla:   number
+}
+
+export interface CareerInstallMetrics {
+  role:         string                      // rol normalizado (los tiers 300+ son solo de gerente)
+  installs:     number
+  breakdown:    CareerInstallCounts
+  currentLevel: CareerInstallLevel | null   // último tier alcanzado
+  nextLevel:    CareerInstallLevel | null   // null = ya está en el tope de su rol
+  remaining:    number                      // instalaciones que faltan para nextLevel
+}
+
+export function buildCareerInstall(role: string | null | undefined, counts: CareerInstallCounts): CareerInstallMetrics {
+  const installs = counts.solar + counts.roofing + counts.tesla
+  const levels   = careerInstallLevelsFor(role)
+  const reached  = levels.filter(l => installs >= l.n)
+  const nextLevel = levels.find(l => installs < l.n) ?? null
+  return {
+    role:         normalizeRole(role),
+    installs,
+    breakdown:    counts,
+    currentLevel: reached.length ? reached[reached.length - 1] : null,
+    nextLevel,
+    remaining:    nextLevel ? nextLevel.n - installs : 0,
+  }
+}
+
 export interface GoalsMetrics {
   zohoId:  string
   name:    string
@@ -237,6 +270,8 @@ export interface GoalsMetrics {
   gerenteAccionista: GerenteAccionistaMetrics | null
   competenciaLideres: CompetenciaLideresMetrics | null
   elite?:      EliteMetrics | null
+  // Ausente en métricas viejas del KV.
+  careerInstall?: CareerInstallMetrics | null
   updatedAt:   string
 }
 
@@ -321,12 +356,15 @@ export function buildMetrics(params: {
   firstSaleDate?:     string | null
   // Reglas 2027 (Graduación nueva + Elite). null/ausente = todavía no aplica.
   career2027?:        Career2027Input | null
+  // Career Installs Bonus: instalaciones personales (solar 8+, roofing, Tesla sola).
+  careerInstalls?:    CareerInstallCounts | null
 }): GoalsMetrics {
   const {
     member, teslaCounts, teamCounts, cruiseCounts, teamMembers, directLineMembers,
     asistidaCount, monthlyCount, weeklyPipelines, monthlyPipelines, teslaCompCounts,
     lideresCounts, lideresTraineeCounts,
     currentMonth, weekStart, cruiseStart, cruiseEnd, firstSaleDate, career2027,
+    careerInstalls,
   } = params
 
   const role = normalizeRole(member.sales_role)
@@ -616,6 +654,10 @@ export function buildMetrics(params: {
     gerenteAccionista,
     competenciaLideres,
     elite,
+    careerInstall: buildCareerInstall(
+      member.sales_role,
+      careerInstalls ?? { solar: 0, roofing: 0, tesla: 0 },
+    ),
     updatedAt: new Date().toISOString(),
   }
 }

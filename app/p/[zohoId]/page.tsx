@@ -5,8 +5,8 @@ import { getMetrics, getCruiseRankings, getCruiseRanks, getComptesaRankings, get
 import { query } from '@/lib/redshift'
 import { getEtlStatus } from '@/lib/etl-health'
 import { COMPTESLA_CORTE, COMPTESLA_CORTE_NOTE, comptesaCardVisible } from '@/lib/comptesla-corte'
-import { GRAD_POINTS, CRUISE_TOP_N, COMPTESLA_MIN_VENTAS, GERENTEA_PRIMARY, GERENTEA_DEV_TARGET, GERENTEA_SALES_TARGET, CLIDERES_MIN_POINTS, CLIDERES_TOP_N, CLIDERES_PRIZES, isPromotor, cruiseCardVisible, cruiseFrozen, isElitePeriod, todayPR, GRAD_2027, ELITE_RULES, ELITE_PERKS, POINTS_2027_THRESHOLD } from '@/lib/config'
-import type { EliteMetrics, GraduacionMetrics } from '@/lib/metrics'
+import { GRAD_POINTS, CRUISE_TOP_N, COMPTESLA_MIN_VENTAS, GERENTEA_PRIMARY, GERENTEA_DEV_TARGET, GERENTEA_SALES_TARGET, CLIDERES_MIN_POINTS, CLIDERES_TOP_N, CLIDERES_PRIZES, isPromotor, cruiseCardVisible, cruiseFrozen, isElitePeriod, todayPR, GRAD_2027, ELITE_RULES, ELITE_PERKS, POINTS_2027_THRESHOLD, careerInstallLevelsFor, CAREER_INSTALL_SOLAR_MIN_W } from '@/lib/config'
+import type { EliteMetrics, GraduacionMetrics, CareerInstallMetrics } from '@/lib/metrics'
 
 // ── Rules text generators (server-side, role-aware) ───────────────────────────
 
@@ -179,6 +179,45 @@ sobre el Secundario. Solo cuentan promociones
 de 1ª línea; transferidos no aplican.`
 }
 
+function careerInstallRules(role: string | null | undefined): string {
+  const levels = careerInstallLevelsFor(role)
+    .map(l => `  • ${l.n} → ${l.name}: ${l.prize}`)
+    .join('\n')
+  return `CAREER INSTALLS BONUS
+Instalaciones de tus VENTAS PERSONALES
+desde que comenzaste en WindMar.
+
+CUENTAN
+  • Solar de 8+ placas (con o sin batería)
+    (sistema ≥ ${(CAREER_INSTALL_SOLAR_MIN_W / 1000).toFixed(1)} kW)
+  • Roofing
+  • Batería Tesla sola
+NO cuentan: Water ni Anker.
+
+NIVELES
+${levels}
+
+REGLAS
+  • Bronce / Plata / Oro NO son retroactivos:
+    solo si llegaste al nivel el 19 feb 2025
+    o después.
+  • Diamante y Platino SÍ son retroactivos.
+  • Diamante Elite / Platino Elite / Titanium:
+    únicamente gerentes.
+  • Debes estar ACTIVO.
+  • Mínimo de ventas netas al mes para
+    seguir cobrando: Diamante 2 · Platino 3
+    · Platino Elite 4.`
+}
+
+function careerInstallSublabel(c: CareerInstallMetrics): string {
+  const b = c.breakdown
+  const desglose = `Solar ${b.solar} · Roofing ${b.roofing} · Tesla ${b.tesla}`
+  const actual = c.currentLevel ? c.currentLevel.name : 'Sin nivel aún'
+  if (!c.nextLevel) return `${actual} — nivel máximo · ${desglose}`
+  return `${actual} · faltan ${c.remaining} para ${c.nextLevel.name} (${c.nextLevel.prize}) · ${desglose}`
+}
+
 function money(n: number): string {
   return `$${n.toLocaleString('en-US')}`
 }
@@ -267,6 +306,7 @@ export default async function DashboardPage({
   const graduacion = metrics.graduacion
   // Plan de carrera 2027: solo existe en snapshots sincronizados desde ELITE_START.
   const elite = metrics.elite ?? null
+  const careerInstall = metrics.careerInstall ?? null
   const grad2027 = graduacion?.v2027 ?? null
   // Competencia Tesla: con el corte congelado se lee la foto (no KV), y pasado
   // COMPTESLA_CARD_UNTIL la tarjeta desaparece para todos.
@@ -983,6 +1023,21 @@ export default async function DashboardPage({
             unit={elite.tier === 'consultor' ? 'pts' : undefined}
             progressIcon="💎"
             rules={eliteRules(elite)}
+          />
+        )}
+
+        {careerInstall && (
+          <GoalCard
+            title="CAREER BONUS"
+            current={careerInstall.installs}
+            target={careerInstall.nextLevel?.n ?? Math.max(careerInstall.installs, 1)}
+            label={careerInstall.nextLevel
+              ? `${careerInstall.nextLevel.n} instalaciones`
+              : 'Nivel máximo'}
+            sublabel={careerInstallSublabel(careerInstall)}
+            gradient="linear-gradient(155deg, #0b1440 0%, #1e2f8a 55%, #E8862A 100%)"
+            progressIcon="🚀"
+            rules={careerInstallRules(careerInstall.role)}
           />
         )}
 
