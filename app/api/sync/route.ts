@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { query } from '@/lib/redshift'
 import { setMetrics, setMembersList, setCruiseRankings, setCruiseRanks, setCruiseFinal, getCruiseFinal, setComptesaRankings, setGerenteAccionistaRankings, setCLideresRankings, type CruiseRankEntry, type ComptesaRankings, type GerenteAccionistaRankEntry, type CLideresRankEntry } from '@/lib/kv'
 import { buildMetrics, type GoalsMetrics, type RepMember, type PipelineCounts, type Career2027Input } from '@/lib/metrics'
-import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, cruiseFrozen, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027, applyCruiseManualSales } from '@/lib/config'
+import { TESLA_START, TESLA_END, CRUISE_START, CRUISE_END, CRUISE_TOP_N, COMPTESLA_START, COMPTESLA_END, compareComptesla, CLIDERES_START, CLIDERES_END, CLIDERES_TOP_N, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, FIRST_SALE_SQL, CRUISE_GRADUATES_SQL, groupBySponsor, type CruiseGraduate, cruiseFrozen, PROMOTOR_ROLES_SQL, promotorActiveSql, isElitePeriod, ELITE_WINDOW_MONTHS, POINTS_2027_FULL_SQL, POINTS_2027_PIPELINES_SQL, points2027, applyCruiseManualSales } from '@/lib/config'
 import type { MemberEntry } from '@/lib/kv'
 import { checkEtlHealth } from '@/lib/etl-health'
 
@@ -141,6 +141,9 @@ async function runSync(month: string) {
     for (const g of genealogyRows) {
       if (g.sponsor_id) sponsorOf[g.member_id] = g.sponsor_id
     }
+
+    // ── 1c. Graduados por sponsor para el crucero (incluye inactivos) ──────────
+    const cruiseGraduatesOf = groupBySponsor(await query<CruiseGraduate>(CRUISE_GRADUATES_SQL))
 
     // ── 2. Personal deal counts by pipeline for Tesla period ──────────────────
     const personalTeslaRows = await query<PipelineRow>(`
@@ -535,7 +538,7 @@ async function runSync(month: string) {
             teslaCounts:       teslaPipelineMap[member.member_id]      ?? {},
             teamCounts:        teamPipelineMap[member.member_id]       ?? {},
             cruiseCounts:      cruisePipelineMap[member.member_id]     ?? {},
-            teamMembers:       directReportsOf[member.member_id] ?? [],
+            cruiseGraduates:   cruiseGraduatesOf[member.member_id]     ?? [],
             directLineMembers: directLineMembersOf[member.member_id]   ?? [],
             asistidaCount:     asistidaMap[member.member_id]           ?? 0,
             monthlyCount:      monthlyMap[member.member_id]            ?? 0,

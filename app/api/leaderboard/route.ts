@@ -3,7 +3,7 @@ import { unstable_cache } from 'next/cache'
 import { query } from '@/lib/redshift'
 import {
   CRUISE_START, CRUISE_END, CRUISE_TARGET, FIRST_SALE_SQL, cruiseGoalFor,
-  applyCruiseManualSales, cruiseManualGradPts,
+  applyCruiseManualSales, CRUISE_GRADUATES_SQL, groupBySponsor, type CruiseGraduate,
   ASISTIDA_POINTS, GRADUATION_POINTS, ACTIVE_DEAL_SQL, TRAINEE_ORDINAL_JOIN, TRAINEE_SALE_SQL, ALLOWED_ROLES_SQL, cruiseFrozen,
 } from '@/lib/config'
 import { getCruiseLeaderboardFinal, setCruiseLeaderboardFinal } from '@/lib/kv'
@@ -67,7 +67,7 @@ function dateInCruise(dateStr: string | null): boolean {
 const fetchLeaderboard = unstable_cache(
   async (): Promise<LeaderboardResponse> => {
     // Run all 3 queries in parallel — each is independent
-    const [members, cruiseDealRows, asistidaDealRows, firstSaleRows] = await Promise.all([
+    const [members, cruiseDealRows, asistidaDealRows, firstSaleRows, graduateRows] = await Promise.all([
 
       // ── 1. Active members ──────────────────────────────────────────────────
       query<MemberRow>(`
@@ -125,6 +125,9 @@ const fetchLeaderboard = unstable_cache(
       // ── 4. Primera venta firmada → meta prorrateada / elegibilidad ─────────
       query<{ member_id: string; first_sale: string | null }>(FIRST_SALE_SQL),
 
+      // ── 5. Graduados por sponsor, inactivos incluidos ──────────────────────
+      query<CruiseGraduate>(CRUISE_GRADUATES_SQL),
+
     ])
 
     const firstSaleOf: Record<string, string> = {}
@@ -147,13 +150,7 @@ const fetchLeaderboard = unstable_cache(
       if (r.mentor_id) asistidaMap[r.mentor_id] = Number(r.cnt)
     }
 
-    const directReportsOf: Record<string, MemberRow[]> = {}
-    for (const m of members) {
-      if (m.sponsor_id) {
-        if (!directReportsOf[m.sponsor_id]) directReportsOf[m.sponsor_id] = []
-        directReportsOf[m.sponsor_id].push(m)
-      }
-    }
+    const cruiseGraduatesOf = groupBySponsor(graduateRows)
 
     // ── Compute per-member cruise scores ─────────────────────────────────────
     // Quien firmó su 1ª venta después de junio no participa del crucero.
@@ -170,15 +167,11 @@ const fetchLeaderboard = unstable_cache(
       const asistida = (asistidaMap[m.member_id] ?? 0) * ASISTIDA_POINTS
 
       let consultor = 0, lider = 0, gerente = 0
-      for (const tm of directReportsOf[m.member_id] ?? []) {
+      for (const tm of cruiseGraduatesOf[m.member_id] ?? []) {
         if (dateInCruise(tm.consultor_start_date)) consultor += GRADUATION_POINTS.consultor
         if (dateInCruise(tm.lider_start_date))     lider     += GRADUATION_POINTS.lider
         if (dateInCruise(tm.gerente_start_date))   gerente   += GRADUATION_POINTS.gerente
       }
-      const manualGrad = cruiseManualGradPts(m.member_id, new Set((directReportsOf[m.member_id] ?? []).map(t => t.member_id)))
-      consultor += manualGrad.consultor
-      lider     += manualGrad.lider
-      gerente   += manualGrad.gerente
 
       const personal = solar + roofing + water + pps
       const total    = personal + asistida + consultor + lider + gerente
