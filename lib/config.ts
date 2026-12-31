@@ -132,25 +132,30 @@ export function applyCruiseManualSales(map: Record<string, Record<string, number
   return map
 }
 
-// Graduaciones que se suman A MANO al crucero del sponsor. El cálculo normal solo
-// mira la primera línea ACTIVA (y con rol permitido); un graduado que después se
-// inactivó no le suma al que lo graduó. Se agregan aquí caso a caso. Si el
-// graduado vuelve a aparecer en el conteo normal, no se suma dos veces.
-export const CRUISE_MANUAL_GRADUATIONS: {
-  sponsorId: string; graduateId: string; level: 'consultor' | 'lider' | 'gerente'; note: string
-}[] = [
-  // Decidido por Angel el 2026-12-16: Raul graduó a Consultor el 2026-06-02 y hoy está inactivo.
-  { sponsorId: '4258103000191414267', graduateId: '4258103003222060888', level: 'consultor', note: 'Valerie Fonseca Rios ← Raul Martinez Santos' },
-]
+// Primera línea COMPLETA (activos e inactivos, cualquier rol) con sus fechas de
+// graduación. Regla del crucero (Angel, 2026-12-31): la graduación le sigue sumando
+// al sponsor aunque el graduado se inactive después. No filtrar por email tampoco:
+// a muchos inactivos se lo borran en Zoho. Solo para el crucero; no usar para
+// Gerente Accionista ni para mostrar miembros.
+export const CRUISE_GRADUATES_SQL = `
+  SELECT member_id, sponsor_id, consultor_start_date, lider_start_date, gerente_start_date
+  FROM dw_zoho.dim_sales_team_member
+  WHERE member_id  IS NOT NULL
+    AND sponsor_id IS NOT NULL
+    AND (consultor_start_date IS NOT NULL OR lider_start_date IS NOT NULL OR gerente_start_date IS NOT NULL)`
 
-// Puntos de graduación manuales de un sponsor; `countedIds` = primera línea que
-// ya sumó por el cálculo normal (para no duplicar).
-export function cruiseManualGradPts(sponsorId: string, countedIds: Set<string>) {
-  const pts = { consultor: 0, lider: 0, gerente: 0 }
-  for (const g of CRUISE_MANUAL_GRADUATIONS) {
-    if (g.sponsorId === sponsorId && !countedIds.has(g.graduateId)) pts[g.level] += GRADUATION_POINTS[g.level]
-  }
-  return pts
+export interface CruiseGraduate {
+  member_id:            string
+  sponsor_id:           string
+  consultor_start_date: string | null
+  lider_start_date:     string | null
+  gerente_start_date:   string | null
+}
+
+export function groupBySponsor(rows: CruiseGraduate[]): Record<string, CruiseGraduate[]> {
+  const out: Record<string, CruiseGraduate[]> = {}
+  for (const r of rows) (out[r.sponsor_id] ??= []).push(r)
+  return out
 }
 
 // Deals excluidos de TODA métrica de competencia: cancelados + en hold +

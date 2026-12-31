@@ -1,7 +1,7 @@
 import {
   CRUISE_POINTS,
   GRADUATION_POINTS,
-  cruiseManualGradPts,
+  type CruiseGraduate,
   TESLA_TARGET,
   TESLA_PIPELINES,
   cruiseGoalFor,
@@ -282,7 +282,7 @@ function calcCruisePts(counts: PipelineCounts): number {
 // crucero (no "el año actual": en enero 2027 se seguía cerrando el crucero 2026
 // y se habrían perdido todas las graduaciones de 2026).
 function calcGraduationPts(
-  member: RepMember,
+  member: CruiseGraduate,
   yearStart: string,
   yearEnd: string,
 ): { consultor: number; lider: number; gerente: number } {
@@ -303,7 +303,8 @@ export function buildMetrics(params: {
   teslaCounts:        PipelineCounts
   teamCounts:         PipelineCounts
   cruiseCounts:       PipelineCounts
-  teamMembers:        RepMember[]
+  // Primera línea completa, inactivos incluidos: graduaciones del crucero.
+  cruiseGraduates:    CruiseGraduate[]
   directLineMembers:  RepMember[]
   asistidaCount:      number
   monthlyCount:       number
@@ -324,7 +325,7 @@ export function buildMetrics(params: {
   career2027?:        Career2027Input | null
 }): GoalsMetrics {
   const {
-    member, teslaCounts, teamCounts, cruiseCounts, teamMembers, directLineMembers,
+    member, teslaCounts, teamCounts, cruiseCounts, cruiseGraduates, directLineMembers,
     asistidaCount, monthlyCount, weeklyPipelines, monthlyPipelines, teslaCompCounts,
     lideresCounts, lideresTraineeCounts,
     currentMonth, weekStart, cruiseStart, cruiseEnd, firstSaleDate, career2027,
@@ -351,16 +352,12 @@ export function buildMetrics(params: {
     gerente:   0,
   }
 
-  for (const tm of teamMembers) {
+  for (const tm of cruiseGraduates) {
     const grad = calcGraduationPts(tm, cruiseStart, cruiseEnd)
     cruiseBreakdown.consultor += grad.consultor
     cruiseBreakdown.lider     += grad.lider
     cruiseBreakdown.gerente   += grad.gerente
   }
-  const manualGrad = cruiseManualGradPts(member.member_id, new Set(teamMembers.map(t => t.member_id)))
-  cruiseBreakdown.consultor += manualGrad.consultor
-  cruiseBreakdown.lider     += manualGrad.lider
-  cruiseBreakdown.gerente   += manualGrad.gerente
 
   const cruiseGoal = cruiseGoalFor(firstSaleDate)
 
